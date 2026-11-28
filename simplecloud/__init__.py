@@ -36,7 +36,7 @@ def create_app(overrides=None):
 
     os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
 
-    from . import admin, auth, cli, db, files, i18n, jobs, shares, thumbs, trash, upload_links, uploads, zips
+    from . import admin, auth, cli, db, devices, files, i18n, jobs, shares, thumbs, trash, upload_links, uploads, zips
     schema_ok = {"value": db.init_db(app)}
     if not schema_ok["value"]:
         app.logger.error("Database schema is out of date. Run `flask migrate --dry-run`, then `flask migrate`.")
@@ -52,7 +52,10 @@ def create_app(overrides=None):
         trash.maybe_housekeeping()
 
     app.teardown_appcontext(db.close_db)
+    # CSRF runs in devices.authenticate_request instead: skipped for app (Bearer token) requests.
+    app.config["WTF_CSRF_CHECK_DEFAULT"] = False
     csrf.init_app(app)
+    app.before_request(devices.authenticate_request)
     limiter.init_app(app)
     auth.login_manager.init_app(app)
     app.register_blueprint(auth.bp)
@@ -65,6 +68,7 @@ def create_app(overrides=None):
     app.register_blueprint(zips.bp)
     app.register_blueprint(thumbs.bp)
     app.register_blueprint(upload_links.bp)
+    app.register_blueprint(devices.bp)
     i18n.init_app(app)
 
     from markupsafe import Markup, escape

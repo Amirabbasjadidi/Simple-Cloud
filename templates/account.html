@@ -72,6 +72,40 @@
     </div>
     {% endif %}
 </section>
+
+{% if not current_user.must_change_password %}
+<section class="card" aria-labelledby="devices-title">
+    <div class="devices-head">
+        <h2 id="devices-title">{{ _("Devices") }}</h2>
+        <button type="button" class="btn btn-primary" id="device-add">{{ icon("link") }}<span>{{ _("Add device") }}</span></button>
+    </div>
+    <p class="hint">{{ _("Phones with the Simple Cloud app. Each device signs in with its own key: signing one out doesn't affect the others or your password.") }}</p>
+    <ul id="device-list" class="share-list" role="list" aria-live="polite"><li class="muted">{{ _("Loading…") }}</li></ul>
+</section>
+
+<dialog id="device-dialog" class="dialog" aria-labelledby="device-dialog-title">
+    <form method="dialog" novalidate>
+        <h2 id="device-dialog-title" class="dialog-title">{{ _("Add device") }}</h2>
+        <ol class="steps">
+            <li>{{ _("Open the Simple Cloud app on your phone.") }}</li>
+            <li>{{ _("Tap “Scan QR code” and point the camera at this code:") }}
+                <div id="device-qr" class="qr"></div>
+            </li>
+            <li>{{ _("Can't scan? Enter the server address and this code in the app:") }}
+                <dl class="kv device-manual">
+                    <dt>{{ _("Server") }}</dt><dd id="device-server" dir="ltr"></dd>
+                    <dt>{{ _("Code") }}</dt><dd><code id="device-code" class="secret device-code" dir="ltr"></code></dd>
+                </dl>
+            </li>
+        </ol>
+        <p id="device-status" class="muted status-line" role="status"></p>
+        <div class="dialog-actions">
+            <button type="button" class="btn" id="device-new-code" hidden>{{ icon("refresh") }}<span>{{ _("New code") }}</span></button>
+            <button type="button" value="cancel" class="btn">{{ _("Close") }}</button>
+        </div>
+    </form>
+</dialog>
+{% endif %}
 {% endblock %}
 {% block scripts %}
 <script src="{{ url_for('static', filename='vendor/qrcode.js') }}"></script>

@@ -6,7 +6,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 # Bump together with a new step in migrate.MIGRATIONS. tests/test_migration.py checks that a
 # fresh database (SCHEMA below) and a migrated legacy database end up with the same tables.
-LATEST_VERSION = 6
+LATEST_VERSION = 7
 
 # Tables added in schema v3 (shared by the fresh schema and migrate_v3).
 V3_TABLES = [
@@ -148,6 +148,28 @@ V6_STEPS = [
     "CREATE INDEX idx_events_user ON events(username, ts)",
 ]
 
+# Schema v7: apps (Android) paired with a QR code; they call the API with a per-device token.
+V7_STEPS = [
+    """CREATE TABLE devices (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        platform TEXT,
+        app_version TEXT,
+        created_at REAL NOT NULL,
+        last_seen REAL,
+        last_ip TEXT
+    )""",
+    "CREATE INDEX idx_devices_user ON devices(user_id)",
+    """CREATE TABLE pairing_codes (
+        code_hash TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at REAL NOT NULL,
+        expires_at REAL NOT NULL
+    )""",
+]
+
 SCHEMA = [
     """CREATE TABLE users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -199,6 +221,7 @@ SCHEMA = [
     "CREATE INDEX idx_login_failures_user ON login_failures(username, ts)",
     *V5_STEPS,
     *V6_STEPS,
+    *V7_STEPS,
 ]
 
 

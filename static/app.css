@@ -654,6 +654,10 @@ details > summary { cursor: pointer; color: var(--primary); }
 .activity-details { max-inline-size: 28rem; overflow-wrap: anywhere; font-size: var(--text-sm); }
 .activity-table time { white-space: nowrap; font-size: var(--text-sm); }
 #act-more { margin-block-start: var(--space-3); }
+.devices-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.devices-head h2 { margin: 0; }
+.device-code { font-size: var(--text-lg); letter-spacing: .12em; }
+.device-manual { margin-block-start: var(--space-2); }
 .trash-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
 .auth-card:has(.share-files), .upload-link-card:has(.dropzone) { inline-size: min(720px, 100%); }
 .share-brand { margin-block-start: var(--space-5); text-align: center; font-size: var(--text-sm); }

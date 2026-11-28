@@ -8,7 +8,7 @@ import os
 import shutil
 import sqlite3
 
-from .db import LATEST_VERSION, V3_TABLES, V4_TABLES, V5_STEPS, V6_STEPS, connect, ensure_admin, schema_version, table_exists
+from .db import LATEST_VERSION, V3_TABLES, V4_TABLES, V5_STEPS, V6_STEPS, V7_STEPS, connect, ensure_admin, schema_version, table_exists
 from .storage import abs_path, guess_mime, new_stored_name
 
 
@@ -291,7 +291,20 @@ def migrate_v6(conn, cfg, dry_run, echo):
     echo("v6: added trash, folder sharing, upload links and the activity log")
 
 
-MIGRATIONS = {2: migrate_v2, 3: migrate_v3, 4: migrate_v4, 5: migrate_v5, 6: migrate_v6}
+def migrate_v7(conn, cfg, dry_run, echo):
+    if dry_run:
+        echo("v7 DB changes:")
+        echo("  - new tables devices and pairing_codes (Android app paired with a QR code)")
+        return
+    conn.execute("BEGIN IMMEDIATE")
+    for stmt in V7_STEPS:
+        conn.execute(stmt)
+    conn.execute("PRAGMA user_version = 7")
+    conn.execute("COMMIT")
+    echo("v7: added device pairing for the Android app")
+
+
+MIGRATIONS = {2: migrate_v2, 3: migrate_v3, 4: migrate_v4, 5: migrate_v5, 6: migrate_v6, 7: migrate_v7}
 
 
 def run(cfg, dry_run=False, echo=print, logger=None):

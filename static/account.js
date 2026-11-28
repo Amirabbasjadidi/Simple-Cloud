@@ -63,3 +63,105 @@ document.getElementById("password-form").addEventListener("submit", async (e) =>
     }
   });
 })();
+
+/* Devices: pair a phone with a QR code, list and sign out devices. */
+(() => {
+  const list = document.getElementById("device-list");
+  if (!list) return;
+  const { api, toast, el } = SC;
+  const dlg = document.getElementById("device-dialog");
+  const status = document.getElementById("device-status");
+  const newCode = document.getElementById("device-new-code");
+  const q = (name) => (SC.lang === "fa" ? `«⁨${name}⁩»` : `“⁨${name}⁩”`);
+  let known = new Set();
+  let poll = null;
+  let expiry = null;
+
+  const when = (ts) => (ts ? new Date(ts * 1000).toLocaleString(SC.lang) : T("never"));
+
+  async function load() {
+    try {
+      const { devices } = await api("/api/devices");
+      known = new Set(devices.map((d) => d.id));
+      list.replaceChildren(...(devices.length ? devices.map((d) => el("li", { class: "share-row" },
+        el("div", { class: "share-info" },
+          el("strong", { dir: "auto", text: d.name }),
+          el("span", { class: "muted", text: [d.platform, d.app_version, `${T("Last used")}: ${when(d.last_seen)}`].filter(Boolean).join(" · ") })),
+        el("div", { class: "row-actions" },
+          el("button", { type: "button", class: "btn btn-sm btn-danger-ghost", text: T("Sign out"),
+            "aria-label": `${T("Sign out")}: ${d.name}`, onclick: () => revoke(d) }))))
+        : [el("li", { class: "muted", text: T("No devices yet.") })]));
+      return devices;
+    } catch (e) {
+      list.replaceChildren(el("li", { class: "error", role: "alert", text: e.message }));
+      return [];
+    }
+  }
+
+  async function revoke(d) {
+    if (!(await SC.confirm(`${q(d.name)} ${T("will be signed out. To use it again, pair it again.")}`,
+      { title: T("Sign out device?"), confirmText: T("Sign out"), danger: true }))) return;
+    try {
+      await api(`/api/devices/${d.id}`, { method: "DELETE" });
+      toast(T("Device signed out."), "success");
+      load();
+    } catch (e) { toast(e.message, "error"); }
+  }
+
+  function tick() {
+    const left = Math.round((expiry - Date.now()) / 1000);
+    if (left <= 0) {
+      status.textContent = T("This code has expired.");
+      newCode.hidden = false;
+      document.getElementById("device-qr").replaceChildren();
+      stop();
+      return;
+    }
+    // Whole minutes only: a live region that changed every second would keep interrupting.
+    const text = T("Waiting for the app… the code works for about {n} more minutes.", { n: SC.num(Math.ceil(left / 60)) });
+    if (status.textContent !== text) status.textContent = text;
+  }
+
+  async function check() {
+    tick();
+    if (!poll) return;
+    const devices = await api("/api/devices").catch(() => null);
+    const added = devices?.devices.find((d) => !known.has(d.id));
+    if (added) {
+      stop();
+      dlg.close();
+      toast(`${q(added.name)} ${T("is now connected.")}`, "success");
+      load();
+    }
+  }
+
+  function stop() { clearInterval(poll); poll = null; }
+
+  async function start() {
+    newCode.hidden = true;
+    try {
+      const p = await api("/api/devices/pairing", { method: "POST" });
+      const qr = qrcode(0, "M");  // vendored qrcode-generator
+      qr.addData(p.uri);
+      qr.make();
+      document.getElementById("device-qr").replaceChildren(SC.el("img", { src: qr.createDataURL(5, 8),
+        alt: T("QR code for pairing the app. The same code is written below."), width: 220, height: 220 }));
+      document.getElementById("device-server").textContent = p.server;
+      document.getElementById("device-code").textContent = p.code;
+      expiry = Date.now() + (p.expires_at * 1000 - Date.now());
+      stop();
+      poll = setInterval(check, 3000);
+      tick();
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  }
+
+  newCode.addEventListener("click", start);
+  document.getElementById("device-add").addEventListener("click", async () => {
+    await load();
+    start();
+    SC.openDialog(dlg).then(stop);
+  });
+  load();
+})();
