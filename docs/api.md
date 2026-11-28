@@ -58,10 +58,14 @@ Check an address is a Simple Cloud server before pairing.
 ```
 `400` `"This pairing code is invalid or has expired."`
 
-Store the token securely (e.g. EncryptedSharedPreferences). It never expires on its own; the user
-can sign the device out on the website. Then every request gets
+Store the token securely (e.g. encrypted with an Android Keystore key). It never expires on its own;
+the user can sign the device out on the website. Then every request gets
 `401 {"success": false, "error": "This device was signed out. Pair it again.", "device_revoked": true}`
 — clear the token and show the pairing screen.
+
+If an admin **disables the account**, requests get
+`403 {"success": false, "error": "This account is disabled. Contact the administrator.", "account_disabled": true}`.
+Keep the token: the device is still paired and works again once the account is re-enabled.
 
 A token reaches the file APIs only. Admin pages, password/2FA changes and device management answer
 `403 "Not available to apps."`
@@ -142,11 +146,22 @@ Use this for every upload; it survives dropped connections and app restarts.
    start over.
 5. **Cancel:** `DELETE /api/uploads/<upload_id>`.
 
+**Finished uploads are remembered for 7 days** (`FINISHED_UPLOAD_SECONDS`). If the reply to the last
+chunk was lost, both `GET /api/uploads/<upload_id>` and a repeated `PUT` (any offset; nothing is
+written) answer:
+```json
+{"success": true, "received": 2345678, "size": 2345678, "name": "IMG_0001.jpg", "file": {…}}
+```
+— the same file as the lost reply, so the client marks it done instead of uploading a duplicate.
+`"file": null` means it was uploaded but has since been deleted (treat as done). Rare race: if
+`received == size` arrives without a `file` key, the server is still finishing; ask again shortly.
+
 Keep `upload_id` + local file identity persisted until the `file` arrives. Retrying a chunk after a
 network error is safe: the offset check makes it idempotent.
 
-There is no server-side duplicate detection: an auto-backup client must remember what it already
-uploaded (e.g. by MediaStore id + size + modified time).
+There is no duplicate detection by content: an auto-backup client must remember what it already
+uploaded (e.g. by MediaStore id + size + modified time) — the finished-upload answer above covers
+the lost-reply case.
 
 ## 5. Trash
 

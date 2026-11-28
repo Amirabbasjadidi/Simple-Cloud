@@ -9,6 +9,10 @@ Every chunk re-checks ownership, the offset, the declared total size, MAX_FILE_S
 quota. The declared size is reserved against the quota while the upload is unfinished.
 Uploads idle for UPLOAD_ABANDON_SECONDS are removed (on new uploads and at startup).
 
+A finished upload is kept for FINISHED_UPLOAD_SECONDS with the id of the file it made: GET and a
+repeated final PUT then answer {received: size, file} instead of 404, so a client that lost the
+final reply (phone asleep, network drop) doesn't upload the file again.
+
 The same core (start_upload / put_chunk_for / finish) serves upload links (upload_links.py), where
 the file goes to the link owner's folder and quota and the upload is identified by its link.
 """
@@ -34,8 +38,10 @@ def _api_error(e):
 
 
 def cleanup_abandoned(db, cfg):
-    cutoff = time.time() - cfg["UPLOAD_ABANDON_SECONDS"]
-    rows = db.execute("SELECT id, stored_name FROM uploads WHERE updated_at < ?", (cutoff,)).fetchall()
+    now = time.time()
+    rows = db.execute("SELECT id, stored_name FROM uploads WHERE (file_id IS NULL AND updated_at < ?) "
+                      "OR (file_id IS NOT NULL AND finished_at < ?)",
+                      (now - cfg["UPLOAD_ABANDON_SECONDS"], now - cfg["FINISHED_UPLOAD_SECONDS"])).fetchall()
     for r in rows:
         db.execute("DELETE FROM uploads WHERE id = ?", (r["id"],))
     db.commit()
@@ -105,8 +111,18 @@ def start_upload(db, owner_id, data, folder_id, link=None, uploader=None, check=
 @bp.route("/api/uploads/<upload_id>", methods=["GET"])
 @login_required
 def status(upload_id):
-    row = _owned_upload(get_db(), upload_id)
+    db = get_db()
+    row = _owned_upload(db, upload_id)
+    if row["file_id"]:
+        return jsonify(finished_result(db, row))
     return jsonify(success=True, received=row["received"], size=row["total_size"], name=row["name"])
+
+
+def finished_result(db, row):
+    """The answer for an upload that already finished: the file it made (None if since deleted)."""
+    f = db.execute("SELECT * FROM files WHERE id = ? AND deleted_at IS NULL", (row["file_id"],)).fetchone()
+    return {"success": True, "received": row["total_size"], "size": row["total_size"], "name": row["name"],
+            "file": file_json(f) if f else None}
 
 
 @bp.route("/api/uploads/<upload_id>", methods=["PUT"])
@@ -121,6 +137,8 @@ def put_chunk_for(db, upload_id, reload_row):
     """Write one chunk of an upload the caller has already checked (`reload_row` re-reads it)."""
     cfg = current_app.config
     row = reload_row()
+    if row["file_id"]:  # a retry of the final chunk whose reply was lost: answer again, write nothing
+        return jsonify(finished_result(db, row))
     try:
         offset = int(request.args.get("offset", ""))
     except ValueError:
@@ -141,6 +159,9 @@ def put_chunk_for(db, upload_id, reload_row):
     try:
         db.execute("BEGIN IMMEDIATE")
         row = reload_row()  # re-read under the lock
+        if row["file_id"]:
+            db.rollback()
+            return jsonify(finished_result(db, row))
         if offset != row["received"]:
             db.rollback()
             return jsonify(success=False, error="Unexpected offset.", received=row["received"]), 409
@@ -169,12 +190,17 @@ def finish(db, row):
         file_id, name = add_file(db, row["user_id"], row["name"], lambda path: os.replace(part, path),
                                  folder_id=row["folder_id"], exclude_upload=row["id"],
                                  link_id=row["link_id"], uploaded_by=row["uploader"])
-        if row["link_id"]:
-            db.execute("UPDATE upload_links SET file_count = file_count + 1 WHERE id = ?", (row["link_id"],))
-    finally:
+    except BaseException:  # e.g. over quota: the upload is gone, as before
         db.execute("DELETE FROM uploads WHERE id = ?", (row["id"],))
         db.commit()
         storage.remove_quietly(part)
+        raise
+    if row["link_id"]:
+        db.execute("UPDATE upload_links SET file_count = file_count + 1 WHERE id = ?", (row["link_id"],))
+    now = time.time()
+    db.execute("UPDATE uploads SET file_id = ?, finished_at = ?, updated_at = ? WHERE id = ?",
+               (file_id, now, now, row["id"]))
+    db.commit()
     if row["link_id"]:
         log_event("link_upload", user=row["uploader"], link_id=row["link_id"], file_id=file_id, name=name,
                   size=row["total_size"])

@@ -18,7 +18,7 @@ from .db import get_db
 from .events import log_event
 from .files import ApiError, folder_path, owned_folder
 from .shares import MAX_EXPIRY_HOURS, _positive_int
-from .uploads import put_chunk_for, start_upload
+from .uploads import finished_result, put_chunk_for, start_upload
 
 bp = Blueprint("upload_links", __name__)
 
@@ -181,7 +181,8 @@ def public_start(token):
         if link["max_files"] is None:
             return
         done = db.execute("SELECT file_count FROM upload_links WHERE id = ?", (link["id"],)).fetchone()[0]
-        running = db.execute("SELECT COUNT(*) FROM uploads WHERE link_id = ?", (link["id"],)).fetchone()[0]
+        running = db.execute("SELECT COUNT(*) FROM uploads WHERE link_id = ? AND file_id IS NULL",
+                             (link["id"],)).fetchone()[0]
         if done + running >= link["max_files"]:
             raise ApiError("This upload link has reached its file limit.", 410)
 
@@ -197,6 +198,8 @@ def public_start(token):
 def public_status(token, upload_id):
     db = get_db()
     row = _link_upload(db, _usable_link(token), upload_id)
+    if row["file_id"]:
+        return jsonify(finished_result(db, row))
     return jsonify(success=True, received=row["received"], size=row["total_size"], name=row["name"])
 
 

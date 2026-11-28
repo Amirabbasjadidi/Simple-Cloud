@@ -57,6 +57,8 @@ def load_config():
         "MAX_FILE_SIZE": get_int("MAX_FILE_SIZE", 10 * 1024**3),
         "CHUNK_SIZE": get_int("CHUNK_SIZE", 8 * 1024**2),
         "UPLOAD_ABANDON_SECONDS": get_int("UPLOAD_ABANDON_SECONDS", 24 * 3600),
+        # A finished upload answers status requests (with its file) this long, for clients that missed the reply.
+        "FINISHED_UPLOAD_SECONDS": get_int("FINISHED_UPLOAD_SECONDS", 7 * 86400),
         # Default per-user quota in bytes for new users; 0 = unlimited.
         "DEFAULT_QUOTA_BYTES": get_int("DEFAULT_QUOTA_BYTES", 0),
         "MIN_PASSWORD_LENGTH": get_int("MIN_PASSWORD_LENGTH", 8),

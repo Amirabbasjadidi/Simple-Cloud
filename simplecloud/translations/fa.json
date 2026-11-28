@@ -511,5 +511,7 @@
   "Can't scan? Enter the server address and this code in the app:": "اسکن نمی‌شود؟ نشانی سرور و این کد را در اپ وارد کنید:",
   "Server": "سرور",
   "Code": "کد",
-  "New code": "کد جدید"
+  "New code": "کد جدید",
+  "This account is disabled. Contact the administrator.": "این حساب غیرفعال شده است. با مدیر تماس بگیرید.",
+  "Unknown language.": "زبان ناشناخته است."
 }

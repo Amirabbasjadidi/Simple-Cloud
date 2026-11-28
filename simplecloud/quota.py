@@ -11,7 +11,8 @@ class QuotaError(Exception):
 
 def usage(db, user_id, exclude_upload=None):
     used = db.execute("SELECT COALESCE(SUM(size), 0) FROM files WHERE user_id = ?", (user_id,)).fetchone()[0]
-    reserved = db.execute("SELECT COALESCE(SUM(total_size), 0) FROM uploads WHERE user_id = ? AND id IS NOT ?",
+    reserved = db.execute("SELECT COALESCE(SUM(total_size), 0) FROM uploads WHERE user_id = ? AND id IS NOT ? "
+                          "AND file_id IS NULL",
                           (user_id, exclude_upload)).fetchone()[0]
     quota = db.execute("SELECT quota_bytes FROM users WHERE id = ?", (user_id,)).fetchone()[0]
     return {"used": used, "reserved": reserved, "quota": quota}
