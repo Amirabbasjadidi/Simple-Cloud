@@ -658,6 +658,9 @@ details > summary { cursor: pointer; color: var(--primary); }
 .devices-head h2 { margin: 0; }
 .device-code { font-size: var(--text-lg); letter-spacing: .12em; }
 .device-manual { margin-block-start: var(--space-2); }
+/* The QR arrives after the dialog opens: keep its final size so the dialog doesn't jump. */
+#device-qr { min-block-size: calc(220px + 2 * var(--space-2) + 2 * var(--space-3)); }
+#device-dialog-title:focus { outline: none; }  /* focused only to start reading at the top */
 .trash-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
 .auth-card:has(.share-files), .upload-link-card:has(.dropzone) { inline-size: min(720px, 100%); }
 .share-brand { margin-block-start: var(--space-5); text-align: center; font-size: var(--text-sm); }

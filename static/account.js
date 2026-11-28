@@ -139,6 +139,10 @@ document.getElementById("password-form").addEventListener("submit", async (e) =>
 
   async function start() {
     newCode.hidden = true;
+    addBtn.disabled = newCode.disabled = true;  // one pairing request at a time
+    document.getElementById("device-qr").replaceChildren();
+    document.getElementById("device-code").textContent = "";
+    status.textContent = T("Loading…");
     try {
       const p = await api("/api/devices/pairing", { method: "POST" });
       const qr = qrcode(0, "M");  // vendored qrcode-generator
@@ -154,14 +158,19 @@ document.getElementById("password-form").addEventListener("submit", async (e) =>
       tick();
     } catch (e) {
       toast(e.message, "error");
+    } finally {
+      addBtn.disabled = newCode.disabled = false;
     }
   }
 
   newCode.addEventListener("click", start);
-  document.getElementById("device-add").addEventListener("click", async () => {
-    await load();
-    start();
+  const addBtn = document.getElementById("device-add");
+  addBtn.addEventListener("click", async () => {
+    // Open at once (the QR space is reserved), then fetch: immediate feedback on the tap.
+    const listed = load();  // the current devices, so the new one can be recognised
     SC.openDialog(dlg).then(stop);
+    await listed;
+    start();
   });
   load();
 })();
