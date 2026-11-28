@@ -85,7 +85,8 @@
 
 <dialog id="device-dialog" class="dialog" aria-labelledby="device-dialog-title">
     <form method="dialog" novalidate>
-        <h2 id="device-dialog-title" class="dialog-title">{{ _("Add device") }}</h2>
+        {# Focus starts on the title: the first button (Close) is off-screen in landscape. #}
+        <h2 id="device-dialog-title" class="dialog-title" tabindex="-1" autofocus>{{ _("Add device") }}</h2>
         <ol class="steps">
             <li>{{ _("Open the Simple Cloud app on your phone.") }}</li>
             <li>{{ _("Tap “Scan QR code” and point the camera at this code:") }}
