@@ -1,0 +1,195 @@
+# Simple Cloud API for apps
+
+This is the HTTP API the Android app (and any other client) uses. The web interface calls the same
+endpoints with a session cookie; apps use a **device token** instead. Everything here is JSON over
+plain HTTP on the local network (for example `http://cloud.lan`): the server is not expected to have
+HTTPS.
+
+API version: **1** (`GET /api/version`). Breaking changes will raise this number.
+
+## Conventions
+
+- **Base URL:** whatever the user's server is, e.g. `http://cloud.lan`. It comes from the pairing QR
+  code (see below). No path prefix.
+- **Auth header** on every request after pairing: `Authorization: Bearer <token>`.
+- **Errors:** a non-2xx status with `{"success": false, "error": "<English message>"}`. Show the
+  message translated: `GET /api/i18n/fa` returns the server's own catalog `{"English": "فارسی"}`;
+  unknown messages are shown as they are. Some errors carry extra fields (listed per endpoint).
+- **Status codes that matter:** `400` bad input, `401` not signed in / token revoked,
+  `403` not allowed, `404` not found (also for other users' items), `409` conflict, `410` gone
+  (expired link, limit reached), `413` too large, `429` rate limited, `507` over storage quota.
+- **IDs** are integers (files, folders, shares, devices), except upload ids and fetch-job ids
+  (random strings).
+- **Timestamps:** `created_at` of files and folders is UTC text `"YYYY-MM-DD HH:MM:SS"`. Everything
+  else (`deleted_at`, `expires_at`, `last_seen`, ...) is Unix seconds (float).
+- **Names** are Unicode (Persian is normal). Downloads send the name as
+  `Content-Disposition: attachment; filename*=UTF-8''<percent-encoded>` (RFC 5987).
+- **Folders:** `folder_id` / `parent_id` = `null` means the root ("My files").
+- **Android:** cleartext HTTP must be allowed for the user's server (network security config).
+
+## 1. Pairing (getting a token)
+
+The user opens **Settings → Devices → Add device** on the website. It shows a QR code and the same
+data as text, valid for **10 minutes**, usable **once**:
+
+```
+simplecloud://pair?server=http%3A%2F%2Fcloud.lan&code=ABCDEFGHJK
+```
+
+Manual entry fallback: server address + code shown as `ABCDE-FGHJK`. Codes use only
+`ABCDEFGHJKMNPQRSTUVWXYZ23456789`; normalize by upper-casing and dropping everything else
+(dashes, spaces) — the server does the same.
+
+### `GET /api/version` (no auth)
+Check an address is a Simple Cloud server before pairing.
+```json
+{"name": "Simple Cloud", "api": 1}
+```
+
+### `POST /api/devices/pair` (no auth, no CSRF; rate limit 10/min per IP)
+```json
+{"code": "ABCDE-FGHJK", "name": "Pixel 8", "platform": "android", "app_version": "0.1.0"}
+```
+`200`:
+```json
+{"success": true, "token": "…", "api": 1,
+ "device": {"id": 7, "name": "Pixel 8"},
+ "user": {"username": "amir", "is_admin": false}}
+```
+`400` `"This pairing code is invalid or has expired."`
+
+Store the token securely (e.g. EncryptedSharedPreferences). It never expires on its own; the user
+can sign the device out on the website. Then every request gets
+`401 {"success": false, "error": "This device was signed out. Pair it again.", "device_revoked": true}`
+— clear the token and show the pairing screen.
+
+A token reaches the file APIs only. Admin pages, password/2FA changes and device management answer
+`403 "Not available to apps."`
+
+### `GET /api/me`
+```json
+{"username": "amir", "is_admin": false, "api": 1,
+ "usage": {"used": 123456, "reserved": 0, "quota": 21474836480},
+ "device": {"id": 7, "name": "Pixel 8"}}
+```
+`quota` `null` = unlimited. `reserved` = unfinished uploads. Files in the trash count in `used`.
+
+### `GET /api/i18n/<lang>` (no auth)
+`fa` → translation catalog object; `en` → `{}`.
+
+## 2. Browsing
+
+### `GET /api/files`
+Query: `folder=<id>|root` (default root), or `q=<text>` to search all folders by name;
+`sort=date|name|size` (default `date`), `order=asc|desc` (default `desc` for date, else `asc`).
+```json
+{"folder": {"id": 3, "name": "Photos", "parent_id": null, "created_at": "2026-11-20 10:00:00"},
+ "breadcrumbs": [{"id": 3, "name": "Photos"}],
+ "search": false,
+ "folders": [{"id": 4, "name": "2026", "parent_id": 3, "created_at": "…"}],
+ "files": [{
+   "id": 18, "name": "IMG_0001.jpg", "size": 2345678, "mime_type": "image/jpeg",
+   "created_at": "2026-11-28 09:12:00", "folder_id": 3,
+   "preview_kind": "image",
+   "download_url": "/files/18/download", "preview_url": "/files/18/preview",
+   "thumb": null, "thumb_url": "/files/18/thumb",
+   "uploaded_by": null, "via_link": false}]}
+```
+- `folder` is `null` at the root; unknown folder → `404`.
+- `preview_kind`: `image | video | audio | pdf | text | null` (null = download only).
+- `thumb`: for pdf/video/audio — `ready` (GET `thumb_url`), `none` (nothing to show), `missing`
+  (not made yet; audio covers are read on the first GET); `null` for other kinds. Images: use
+  `preview_url` itself (consider downscaling client-side).
+- `uploaded_by` / `via_link`: the file came through an upload link (and who, if they were signed in).
+
+### `GET /api/folders`
+Every folder of the user, flat: `{"folders": [folder, …]}`. Build paths from `parent_id`.
+
+### `GET /api/usage`
+`{"used": …, "reserved": …, "quota": …}` (same as in `/api/me`).
+
+## 3. Files and folders
+
+| Action | Request | Notes |
+|---|---|---|
+| Download | `GET /files/<id>/download` | Supports `Range` (resume) and `If-None-Match`. |
+| Inline view | `GET /files/<id>/preview` | Same bytes with the real type for image/video/audio/pdf; text as `text/plain`. `?raw=1` on a PDF returns it as `text/plain` without a filename (for in-app PDF renderers). |
+| Thumbnail | `GET /files/<id>/thumb` | Image bytes, or `404`. |
+| Upload thumbnail | `PUT /files/<id>/thumb` | pdf/video only; body = JPEG ≤ 300 KB, `Content-Type: image/jpeg`; empty body = "none". Optional: the web makes these itself. |
+| Rename / move | `PATCH /api/files/<id>` `{"name": "…", "folder_id": 3}` | Either field. `409` if the name exists there. Returns `{"success": true, "file": {…}}`. |
+| To trash | `DELETE /api/files/<id>` | Moves to the trash (restorable for 30 days). |
+| Several to trash | `POST /api/items/delete` `{"files": [1,2], "folders": [3]}` | Folders are removed; their files go to the trash. `{"deleted_files": n}`. |
+| ZIP | `GET /files/zip?files=1,2&folders=3` | Streamed ZIP, no `Range`/resume, no `Content-Length`. |
+| New folder | `POST /api/folders` `{"name": "Camera", "parent_id": null}` | `409` if it exists. Returns `{"folder": {…}}`. |
+| Rename / move folder | `PATCH /api/folders/<id>` `{"name": "…", "parent_id": 2}` | |
+| Delete folder | `DELETE /api/folders/<id>` | Its files go to the trash. |
+
+## 4. Uploading (chunked, resumable)
+
+Use this for every upload; it survives dropped connections and app restarts.
+
+1. **Start:** `POST /api/uploads` `{"name": "IMG_0001.jpg", "size": 2345678, "folder_id": 3}`
+   → `{"success": true, "upload_id": "…", "chunk_size": 8388608, "received": 0}`.
+   The full size is reserved against the quota now: `507` if it doesn't fit; `413` above the
+   server's file size limit. A 0-byte file completes immediately (`file` in this response).
+2. **Send chunks in order:** `PUT /api/uploads/<upload_id>?offset=<bytes already sent>` with the
+   raw bytes as the body (`Content-Type: application/octet-stream`, `Content-Length` required, at
+   most `2 × chunk_size`) → `{"success": true, "received": N}`. The last chunk also returns
+   `"file": {…}` (same shape as in `/api/files`; `name` may get ` (1)` if taken).
+3. **Wrong offset:** `409 {"error": "Unexpected offset.", "received": N}` → continue from `N`.
+4. **Resume later:** `GET /api/uploads/<upload_id>` → `{"received": N, "size": …, "name": …}`;
+   continue from `N`. `404` = the upload is gone (abandoned after 24 h idle, or cancelled):
+   start over.
+5. **Cancel:** `DELETE /api/uploads/<upload_id>`.
+
+Keep `upload_id` + local file identity persisted until the `file` arrives. Retrying a chunk after a
+network error is safe: the offset check makes it idempotent.
+
+There is no server-side duplicate detection: an auto-backup client must remember what it already
+uploaded (e.g. by MediaStore id + size + modified time).
+
+## 5. Trash
+
+| Action | Request |
+|---|---|
+| List | `GET /api/trash` → `{"files": [{"id", "name", "size", "mime_type", "deleted_at", "purge_at", "folder"}], "total_size"}` (`folder` = original path text) |
+| Restore | `POST /api/trash/<id>/restore` → `{"folder_id", "name"}` (root if the folder is gone; renamed on clash) |
+| Delete for good | `DELETE /api/trash/<id>` |
+| Empty | `DELETE /api/trash` → `{"deleted": n}` |
+
+## 6. Share links and upload links
+
+**Share a file / folder:** `POST /api/files/<id>/shares` or `POST /api/folders/<id>/shares`
+```json
+{"expires_hours": 24, "password": "", "max_downloads": 3, "login_required": false}
+```
+All optional (`null`/empty = none). Returns `{"share": {…}}`:
+```json
+{"id": 5, "kind": "file", "file_id": 18, "folder_id": null, "file_name": "IMG_0001.jpg",
+ "url": "http://cloud.lan/s/<token>", "created_at": …, "expires_at": …, "has_password": false,
+ "max_downloads": 3, "download_count": 0, "login_required": false, "expired": false}
+```
+List: `GET /api/shares` (optionally `?file_id=` or `?folder_id=`) → `{"shares": [...]}`.
+Revoke: `DELETE /api/shares/<id>`.
+
+**Upload link** (others upload into a folder): `POST /api/upload-links`
+```json
+{"folder_id": 3, "expires_hours": 168, "password": "", "login_required": false, "max_files": 20}
+```
+→ `{"link": {"id", "url", "folder_id", "folder", "created_at", "expires_at", "has_password",
+"login_required", "max_files", "file_count", "expired"}}`.
+List: `GET /api/upload-links` (optionally `?folder_id=<id>|root`). Revoke: `DELETE /api/upload-links/<id>`.
+
+## 7. Fetch from URL (server downloads a file)
+
+`POST /api/fetch` `{"url": "https://…", "folder_id": 3}` (or `"urls": [...]`) → `{"jobs": [job]}`;
+`GET /api/fetch` → `{"jobs": [...]}`; `GET /api/fetch/<id>` → `{"job": …}`;
+`DELETE /api/fetch/<id>` cancels (or dismisses a finished one).
+`job`: `{"id", "url", "status": "queued|running|done|failed|cancelled", "done_bytes", "total_bytes",
+"file_id", "name", "error", "folder_id", "created_at"}`.
+
+## Server-side notes for app developers
+
+- Tests showing every flow: `tests/test_devices.py` (pairing, token scope), `tests/test_uploads.py`,
+  `tests/test_trash.py`, `tests/test_shares.py`, `tests/test_upload_links.py`.
+- Every action an app takes is in the admin activity log under the user's name, like the web.

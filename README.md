@@ -18,6 +18,8 @@ and English**.
   internal addresses are refused (SSRF protection, with correct TLS checks for HTTPS sources).
 - **Share links** for files and folders: optional expiry, password, download limit and required
   sign-in; online viewing that counts as a download; a folder can be downloaded as a ZIP; revocable.
+- **Apps:** pair a phone from Settings → Devices with a QR code; the app then uses the API with
+  its own revocable key (no password stored on the phone). API reference: [docs/api.md](./docs/api.md).
 - **Accounts:** per-user storage quota, optional two-factor sign-in (TOTP authenticator apps),
   change-password page, an admin panel for users, and a command-line tool.
 - **Admin dashboard:** disk usage (cloud files, other data, free), storage per user, a warning when
