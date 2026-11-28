@@ -38,7 +38,9 @@ def test_chunked_upload_roundtrip_persian_name(small_chunks):
         off = resp["received"]
     assert resp["file"]["name"] == "گزارش.txt"
     assert a.get(resp["file"]["download_url"]).data == data
-    assert sqlite3.connect(app.config["DATABASE"]).execute("SELECT COUNT(*) FROM uploads").fetchone()[0] == 0
+    # remembered as finished (see test_lost_final_reply_never_duplicates), nothing left unfinished
+    assert sqlite3.connect(app.config["DATABASE"]).execute(
+        "SELECT COUNT(*) FROM uploads WHERE file_id IS NULL").fetchone()[0] == 0
     assert not [n for n in os.listdir(os.path.join(app.config["UPLOAD_FOLDER"], "2")) if n.endswith(".part")]
 
 
@@ -127,3 +129,30 @@ def test_upload_into_folder(small_chunks):
     assert start(b, size=1, folder=fid).status_code == 404
     uid = start(a, size=2, folder=fid).json["upload_id"]
     assert put(a, uid, 0, b"ab").json["file"]["folder_id"] == fid
+
+
+def test_lost_final_reply_never_duplicates(small_chunks):
+    """The phone sent the last chunk but never got the reply: asking again (GET) or resending the
+    last chunk returns the file that was made, and no second file appears."""
+    app, a, b = small_chunks
+    uid = start(a, "IMG_1.jpg", 6).json["upload_id"]
+    put(a, uid, 0, b"abcd")
+    made = put(a, uid, 4, b"ef").json["file"]           # this reply is "lost"
+    st = a.get(f"/api/uploads/{uid}").json
+    assert st["received"] == st["size"] == 6 and st["file"]["id"] == made["id"]
+    again = put(a, uid, 4, b"ef").json                  # retry of the same final chunk
+    assert again["file"]["id"] == made["id"]
+    assert put(a, uid, 0, b"abcdef").json["file"]["id"] == made["id"]  # any retry: nothing written
+    assert [f["name"] for f in a.get("/api/files").json["files"]] == ["IMG_1.jpg"]
+    assert a.get("/api/usage").json == {"used": 6, "reserved": 0, "quota": None}
+    assert b.get(f"/api/uploads/{uid}").status_code == 404  # still only the owner's
+    # deleted since: finished, but no file to show
+    a.delete(f"/api/files/{made['id']}")
+    assert a.get(f"/api/uploads/{uid}").json["file"] is None
+    # forgotten after FINISHED_UPLOAD_SECONDS
+    conn = sqlite3.connect(app.config["DATABASE"])
+    conn.execute("UPDATE uploads SET finished_at = ?", (time.time() - app.config["FINISHED_UPLOAD_SECONDS"] - 1,))
+    conn.commit()
+    start(a, size=1)  # triggers cleanup
+    assert a.get(f"/api/uploads/{uid}").status_code == 404
+

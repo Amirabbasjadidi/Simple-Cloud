@@ -6,7 +6,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 # Bump together with a new step in migrate.MIGRATIONS. tests/test_migration.py checks that a
 # fresh database (SCHEMA below) and a migrated legacy database end up with the same tables.
-LATEST_VERSION = 7
+LATEST_VERSION = 8
 
 # Tables added in schema v3 (shared by the fresh schema and migrate_v3).
 V3_TABLES = [
@@ -170,6 +170,13 @@ V7_STEPS = [
     )""",
 ]
 
+# Schema v8: a finished upload is remembered (with the file it made) so a client that missed the
+# final reply can ask again instead of uploading a duplicate.
+V8_STEPS = [
+    "ALTER TABLE uploads ADD COLUMN file_id INTEGER",
+    "ALTER TABLE uploads ADD COLUMN finished_at REAL",
+]
+
 SCHEMA = [
     """CREATE TABLE users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -222,6 +229,7 @@ SCHEMA = [
     *V5_STEPS,
     *V6_STEPS,
     *V7_STEPS,
+    *V8_STEPS,
 ]
 
 

@@ -88,3 +88,16 @@ def test_disabled_owner_and_quota(two_users, app):
     conn.execute("UPDATE users SET disabled = 1 WHERE username = 'alice'")
     conn.commit()
     assert guest.get(f"/r/{t}").status_code == 404
+
+
+def test_link_upload_lost_reply_and_file_limit(two_users, app):
+    alice, _ = two_users
+    _, t = make_link(alice, max_files=2)
+    guest = app.test_client()
+    uid = guest.post(f"/r/{t}/uploads", json={"name": "a", "size": 1}).json["upload_id"]
+    made = guest.put(f"/r/{t}/uploads/{uid}?offset=0", data=b"1").json["file"]
+    assert guest.get(f"/r/{t}/uploads/{uid}").json["file"]["id"] == made["id"]
+    assert guest.put(f"/r/{t}/uploads/{uid}?offset=0", data=b"1").json["file"]["id"] == made["id"]
+    # a finished (remembered) upload doesn't hold a slot of the file limit: one more fits
+    assert send(guest, t, "b", b"2").status_code == 200
+    assert send(guest, t, "c", b"3").status_code == 410

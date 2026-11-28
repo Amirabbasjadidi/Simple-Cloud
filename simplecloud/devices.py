@@ -55,10 +55,13 @@ def authenticate_request():
         return None
     db = get_db()
     row = db.execute("SELECT d.id AS device_id, d.name AS device_name, d.last_seen, u.* FROM devices d "
-                     "JOIN users u ON u.id = d.user_id WHERE d.token_hash = ? AND u.disabled = 0",
+                     "JOIN users u ON u.id = d.user_id WHERE d.token_hash = ?",
                      (_hash(header[7:].strip()),)).fetchone()
     if row is None:
         return jsonify(success=False, error="This device was signed out. Pair it again.", device_revoked=True), 401
+    if row["disabled"]:  # the device is still paired: it works again if an admin re-enables the account
+        return jsonify(success=False, error="This account is disabled. Contact the administrator.",
+                       account_disabled=True), 403
     if request.blueprint not in TOKEN_BLUEPRINTS and request.endpoint not in TOKEN_ENDPOINTS:
         return jsonify(success=False, error="Not available to apps."), 403
     g._login_user = User(row)  # flask-login's current_user; the session cookie is not touched

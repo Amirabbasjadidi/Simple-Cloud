@@ -82,7 +82,13 @@ def test_disabled_user_and_deleted_user(two_users, app):
     conn = sqlite3.connect(app.config["DATABASE"])
     conn.execute("UPDATE users SET disabled = 1 WHERE username = 'alice'")
     conn.commit()
-    assert app.test_client().get("/api/files", headers=bearer(token)).status_code == 401
+    r = app.test_client().get("/api/files", headers=bearer(token))
+    assert r.status_code == 403 and r.json["account_disabled"] and "device_revoked" not in r.json
+    conn.execute("UPDATE users SET disabled = 0 WHERE username = 'alice'")
+    conn.commit()
+    assert app.test_client().get("/api/files", headers=bearer(token)).status_code == 200  # still paired
+    conn.execute("UPDATE users SET disabled = 1 WHERE username = 'alice'")
+    conn.commit()
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("DELETE FROM pairing_codes")
     conn.execute("DELETE FROM users WHERE username = 'alice' AND NOT EXISTS (SELECT 1 FROM files WHERE user_id = users.id)")
