@@ -34,7 +34,7 @@ CODE_LENGTH = 10
 LAST_SEEN_EVERY = 60  # seconds between last_seen writes for one device
 # What a device token may reach: blueprints, plus single endpoints of other blueprints.
 TOKEN_BLUEPRINTS = {"files", "uploads", "shares", "trash", "zips", "thumbs", "upload_links", "jobs"}
-TOKEN_ENDPOINTS = {"devices.me", "devices.version", "devices.translations"}
+TOKEN_ENDPOINTS = {"devices.me", "devices.version", "devices.translations", "devices.sign_out_self"}
 
 
 def _hash(value):
@@ -100,6 +100,21 @@ def translations(lang):
 def me():
     return jsonify(username=current_user.username, is_admin=current_user.is_admin,
                    usage=quota.usage(get_db(), current_user.id), device=g.get("device"), api=API_VERSION)
+
+
+@bp.route("/api/devices/me", methods=["DELETE"])
+@login_required
+def sign_out_self():
+    """The app's own "disconnect": the device signs itself out with its token. Only a device token
+    can do this (a browser session has no device); the website signs devices out by id."""
+    device = g.get("device")
+    if device is None:
+        return jsonify(success=False, error="Only an app can sign itself out."), 400
+    db = get_db()
+    db.execute("DELETE FROM devices WHERE id = ?", (device["id"],))
+    db.commit()
+    log_event("device_signout", user=current_user.username, device_id=device["id"], name=device["name"])
+    return jsonify(success=True)
 
 
 # ---------------------------------------------------------------- web side (session only)

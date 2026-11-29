@@ -622,7 +622,8 @@ td.num { font-variant-numeric: tabular-nums; }
 
 /* ---------- settings ---------- */
 .steps { padding-inline-start: var(--space-5); display: grid; gap: var(--space-4); }
-.qr img { display: block; margin-block: var(--space-3); image-rendering: pixelated; background: #fff; padding: var(--space-2); border-radius: var(--radius); }
+/* The quiet zone is inside the image (account.js qrImage); no padding, which would rescale the modules. */
+.qr img { display: block; margin-block: var(--space-3); max-inline-size: 100%; block-size: auto; image-rendering: pixelated; background: #fff; border-radius: var(--radius); }
 .secret { font-size: var(--text-sm); letter-spacing: .05em; overflow-wrap: anywhere; background: var(--surface-2); padding: 2px var(--space-2); border-radius: var(--radius-sm); }
 details > summary { cursor: pointer; color: var(--primary); }
 .status-line { display: flex; align-items: center; gap: var(--space-2); }
@@ -659,7 +660,7 @@ details > summary { cursor: pointer; color: var(--primary); }
 .device-code { font-size: var(--text-lg); letter-spacing: .12em; }
 .device-manual { margin-block-start: var(--space-2); }
 /* The QR arrives after the dialog opens: keep its final size so the dialog doesn't jump. */
-#device-qr { min-block-size: calc(220px + 2 * var(--space-2) + 2 * var(--space-3)); }
+#device-qr { min-block-size: calc(220px + 2 * var(--space-3)); display: flex; align-items: center; }  /* code ≤ 220px, centred in the reserved space */
 #device-dialog-title:focus { outline: none; }  /* focused only to start reading at the top */
 .trash-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
 .auth-card:has(.share-files), .upload-link-card:has(.dropzone) { inline-size: min(720px, 100%); }

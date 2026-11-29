@@ -513,5 +513,6 @@
   "Code": "کد",
   "New code": "کد جدید",
   "This account is disabled. Contact the administrator.": "این حساب غیرفعال شده است. با مدیر تماس بگیرید.",
-  "Unknown language.": "زبان ناشناخته است."
+  "Unknown language.": "زبان ناشناخته است.",
+  "Only an app can sign itself out.": "فقط اپ می‌تواند خودش را از حساب خارج کند."
 }

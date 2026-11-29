@@ -36,6 +36,7 @@ data as text, valid for **10 minutes**, usable **once**:
 simplecloud://pair?server=http%3A%2F%2Fcloud.lan&code=ABCDEFGHJK
 ```
 
+The QR image uses whole pixels per module with the standard 4-module white quiet zone.
 Manual entry fallback: server address + code shown as `ABCDE-FGHJK`. Codes use only
 `ABCDEFGHJKMNPQRSTUVWXYZ23456789`; normalize by upper-casing and dropping everything else
 (dashes, spaces) — the server does the same.
@@ -66,6 +67,12 @@ the user can sign the device out on the website. Then every request gets
 If an admin **disables the account**, requests get
 `403 {"success": false, "error": "This account is disabled. Contact the administrator.", "account_disabled": true}`.
 Keep the token: the device is still paired and works again once the account is re-enabled.
+
+### `DELETE /api/devices/me`
+The app's own "disconnect": the device signs itself out with its token, so the server forgets it too
+(not just the phone). `{"success": true}`; afterwards the token gets `401 device_revoked`. Clear the
+token locally even if this request fails (e.g. offline) — the user can still remove the device on the
+website. A browser session gets `400`.
 
 A token reaches the file APIs only. Admin pages, password/2FA changes and device management answer
 `403 "Not available to apps."`

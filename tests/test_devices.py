@@ -132,3 +132,17 @@ def test_translations_for_apps(app):
     assert fa["This pairing code is invalid or has expired."].startswith("این کد")
     assert c.get("/api/i18n/en").json == {}
     assert c.get("/api/i18n/xx").status_code == 404
+
+
+def test_device_signs_itself_out(two_users, app):
+    """The app's own "disconnect" revokes its token on the server (not just locally)."""
+    alice, _ = two_users
+    token, _ = pair(app, alice)
+    other, _ = pair(app, alice, name="Tablet")
+    phone = app.test_client()
+    assert phone.delete("/api/devices/me", headers=bearer(token)).json["success"]
+    r = phone.get("/api/files", headers=bearer(token))
+    assert r.status_code == 401 and r.json["device_revoked"]
+    assert phone.get("/api/files", headers=bearer(other)).status_code == 200  # other devices unaffected
+    assert [d["name"] for d in alice.get("/api/devices").json["devices"]] == ["Tablet"]
+    assert alice.delete("/api/devices/me").status_code == 400  # a browser session has no device

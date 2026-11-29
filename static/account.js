@@ -1,6 +1,18 @@
 "use strict";
 
 const T = SC.t;
+
+/* A QR code with whole pixels per module and the standard 4-module white quiet zone (ISO/IEC
+   18004), as big as fits in maxPx: scaling to a fixed size blurred the modules and made scanning
+   from a monitor unreliable. */
+function qrImage(text, maxPx, alt) {
+  const qr = qrcode(0, "M");  // vendored qrcode-generator
+  qr.addData(text);
+  qr.make();
+  const modules = qr.getModuleCount() + 8;  // + 4 quiet-zone modules on each side
+  const cell = Math.max(2, Math.floor(maxPx / modules));
+  return SC.el("img", { src: qr.createDataURL(cell, cell * 4), alt, width: cell * modules, height: cell * modules });
+}
 document.getElementById("password-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const current = document.getElementById("current-password");
@@ -28,11 +40,7 @@ document.getElementById("password-form").addEventListener("submit", async (e) =>
   document.getElementById("totp-start")?.addEventListener("click", async (e) => {
     try {
       const r = await SC.api("/api/account/totp/setup", { method: "POST" });
-      const qr = qrcode(0, "M");  // vendored qrcode-generator
-      qr.addData(r.uri);
-      qr.make();
-      const box = document.getElementById("totp-qr");
-      box.replaceChildren(SC.el("img", { src: qr.createDataURL(5, 8), alt: "", width: 200, height: 200 }));
+      document.getElementById("totp-qr").replaceChildren(qrImage(r.uri, 200, ""));
       document.getElementById("totp-secret").textContent = r.secret.replace(/(.{4})/g, "$1 ").trim();
       document.getElementById("totp-setup").hidden = false;
       e.target.hidden = true;
@@ -145,11 +153,8 @@ document.getElementById("password-form").addEventListener("submit", async (e) =>
     status.textContent = T("Loading…");
     try {
       const p = await api("/api/devices/pairing", { method: "POST" });
-      const qr = qrcode(0, "M");  // vendored qrcode-generator
-      qr.addData(p.uri);
-      qr.make();
-      document.getElementById("device-qr").replaceChildren(SC.el("img", { src: qr.createDataURL(5, 8),
-        alt: T("QR code for pairing the app. The same code is written below."), width: 220, height: 220 }));
+      document.getElementById("device-qr").replaceChildren(
+        qrImage(p.uri, 220, T("QR code for pairing the app. The same code is written below.")));
       document.getElementById("device-server").textContent = p.server;
       document.getElementById("device-code").textContent = p.code;
       expiry = Date.now() + (p.expires_at * 1000 - Date.now());
