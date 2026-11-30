@@ -78,7 +78,7 @@ def list_trash():
     return jsonify(files=[{
         "id": r["id"], "name": r["name"], "size": r["size"], "mime_type": r["mime_type"],
         "deleted_at": r["deleted_at"], "purge_at": r["deleted_at"] + keep, "folder": r["trash_path"] or "",
-    } for r in rows], total_size=sum(r["size"] for r in rows))
+    } for r in rows], total_size=sum(r["size"] for r in rows), days=current_app.config["TRASH_DAYS"])
 
 
 @bp.route("/api/trash/<int:file_id>/restore", methods=["POST"])

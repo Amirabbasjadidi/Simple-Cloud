@@ -171,9 +171,16 @@ def _send(row, inline):
     return resp
 
 
+SMALL_IMAGE = 100 * 1024  # images up to this size are their own thumbnail
+
+
 def thumb_state(r):
-    """ready | none (tried, nothing to show) | missing (not made yet) | None (kind has no thumbnail)."""
-    if preview_kind(r["mime_type"]) not in ("pdf", "video", "audio"):
+    """ready | none (tried, nothing to show; for an image: use the image itself) | missing (not made
+    yet) | None (kind has no thumbnail)."""
+    kind = preview_kind(r["mime_type"])
+    if kind == "image" and r["size"] <= SMALL_IMAGE:  # SVG is "text", never an image here
+        return "none"
+    if kind not in ("image", "pdf", "video", "audio"):
         return None
     try:
         return "ready" if os.path.getsize(thumb_path(r["stored_name"])) else "none"

@@ -1,6 +1,6 @@
 "use strict";
 
-/* Thumbnails for PDFs (page 1) and videos (a frame near the start), drawn here once and stored on
+/* Thumbnails for images (a ~320 px copy), PDFs (page 1) and videos (a frame near the start), drawn here once and stored on
    the server (PUT /files/<id>/thumb), so the next visit just loads an image. One at a time, in the
    background. If a file can't be drawn, an empty upload records that, so nobody tries again. */
 (() => {
@@ -32,6 +32,30 @@
     }
   }
 
+  // null (stored as "none") when the image is already small: it is its own thumbnail.
+  function imageThumb(job) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = async () => {
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+        // Tiles crop to a square: the short side becomes WIDTH; a long panorama is capped at 4x.
+        const scale = Math.min(WIDTH / Math.min(w, h), (4 * WIDTH) / Math.max(w, h));
+        if (!w || !h || scale >= 1) { resolve(null); return; }
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(w * scale));
+        canvas.height = Math.max(1, Math.round(h * scale));
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#fff";  // JPEG has no transparency
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(await toJpeg(canvas));
+      };
+      img.onerror = () => reject(new Error("cannot decode"));
+      img.src = job.preview;
+    });
+  }
+
   function videoThumb(job) {
     return new Promise((resolve, reject) => {
       const v = document.createElement("video");
@@ -57,7 +81,7 @@
   async function run(job, holder) {
     let blob = null;
     try {
-      blob = await (job.kind === "pdf" ? pdfThumb(job) : videoThumb(job));
+      blob = await ({ image: imageThumb, pdf: pdfThumb }[job.kind] || videoThumb)(job);
     } catch (_) { /* unsupported codec, broken PDF...: recorded as "no thumbnail" below */ }
     const r = await fetch(job.thumb, { method: "PUT", body: blob || new Blob([]),
       headers: { "X-CSRFToken": SC.csrf, "Content-Type": "image/jpeg" } });

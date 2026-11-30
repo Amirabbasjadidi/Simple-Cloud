@@ -108,9 +108,10 @@ Query: `folder=<id>|root` (default root), or `q=<text>` to search all folders by
 ```
 - `folder` is `null` at the root; unknown folder → `404`.
 - `preview_kind`: `image | video | audio | pdf | text | null` (null = download only).
-- `thumb`: for pdf/video/audio — `ready` (GET `thumb_url`), `none` (nothing to show), `missing`
-  (not made yet; audio covers are read on the first GET); `null` for other kinds. Images: use
-  `preview_url` itself (consider downscaling client-side).
+- `thumb`: for image/pdf/video/audio — `ready` (GET `thumb_url`, a JPEG about 320 px on the short
+  side), `none` (nothing to show; **for an image: use `preview_url` itself**, it is small: ≤ 100 KB or
+  ≤ 320 px), `missing` (not made yet; audio covers are read on the first GET; an image: use
+  `preview_url` meanwhile, downscaled); `null` for other kinds.
 - `uploaded_by` / `via_link`: the file came through an upload link (and who, if they were signed in).
 
 ### `GET /api/folders`
@@ -126,7 +127,7 @@ Every folder of the user, flat: `{"folders": [folder, …]}`. Build paths from `
 | Download | `GET /files/<id>/download` | Supports `Range` (resume) and `If-None-Match`. |
 | Inline view | `GET /files/<id>/preview` | Same bytes with the real type for image/video/audio/pdf; text as `text/plain`. `?raw=1` on a PDF returns it as `text/plain` without a filename (for in-app PDF renderers). |
 | Thumbnail | `GET /files/<id>/thumb` | Image bytes, or `404`. |
-| Upload thumbnail | `PUT /files/<id>/thumb` | pdf/video only; body = JPEG ≤ 300 KB, `Content-Type: image/jpeg`; empty body = "none". Optional: the web makes these itself. |
+| Upload thumbnail | `PUT /files/<id>/thumb` | image/pdf/video; body = JPEG ≤ 300 KB, `Content-Type: image/jpeg`; empty body = "none" (for an image: it is its own thumbnail). Optional: the web makes these itself; an app may too (≈320 px on the short side, at most 1280 px long). |
 | Rename / move | `PATCH /api/files/<id>` `{"name": "…", "folder_id": 3}` | Either field. `409` if the name exists there. Returns `{"success": true, "file": {…}}`. |
 | To trash | `DELETE /api/files/<id>` | Moves to the trash (restorable for 30 days). |
 | Several to trash | `POST /api/items/delete` `{"files": [1,2], "folders": [3]}` | Folders are removed; their files go to the trash. `{"deleted_files": n}`. |
@@ -174,7 +175,7 @@ the lost-reply case.
 
 | Action | Request |
 |---|---|
-| List | `GET /api/trash` → `{"files": [{"id", "name", "size", "mime_type", "deleted_at", "purge_at", "folder"}], "total_size"}` (`folder` = original path text) |
+| List | `GET /api/trash` → `{"files": [{"id", "name", "size", "mime_type", "deleted_at", "purge_at", "folder"}], "total_size", "days"}` (`folder` = original path text; `days` = how long files stay in the trash, `TRASH_DAYS`) |
 | Restore | `POST /api/trash/<id>/restore` → `{"folder_id", "name"}` (root if the folder is gone; renamed on clash) |
 | Delete for good | `DELETE /api/trash/<id>` |
 | Empty | `DELETE /api/trash` → `{"deleted": n}` |
@@ -209,6 +210,30 @@ List: `GET /api/upload-links` (optionally `?folder_id=<id>|root`). Revoke: `DELE
 `DELETE /api/fetch/<id>` cancels (or dismisses a finished one).
 `job`: `{"id", "url", "status": "queued|running|done|failed|cancelled", "done_bytes", "total_bytes",
 "file_id", "name", "error", "folder_id", "created_at"}`.
+
+## 8. App updates (no auth)
+
+The admin uploads the signed APK on the admin page; phones install and update it from the server,
+without the internet. These endpoints need no sign-in and also work with a device token.
+
+### `GET /api/app/android`
+```json
+{"version_name": "1.2.3", "version_code": 10203, "size": 27706509,
+ "sha256": "5da8…0c53", "download_url": "/app/android.apk",
+ "notes": {"fa": "…", "en": "…"}, "min_version_code": 10000, "uploaded_at": 1795000000.0}
+```
+`404` when no APK has been uploaded. `notes` values may be empty strings. `min_version_code`
+`null` = no minimum; an app whose versionCode is lower should require the update before use.
+`version_code` can go down if the admin deliberately replaced the APK with an older one: offer an
+update only when it is higher than the installed one. Sent with `Cache-Control: no-cache`.
+
+### `GET /app/android.apk`
+The APK (`application/vnd.android.package-archive`, attachment `simplecloud-<version_name>.apk`).
+Supports `Range` (resume) and `If-None-Match`. Check the downloaded file's SHA-256 against `sha256`.
+
+### `GET /app`
+A public HTML download page (version, notes in the page language, a download button, a QR code of
+the APK's absolute URL, install steps). Settings → Devices → Add device links to it.
 
 ## Server-side notes for app developers
 

@@ -6,7 +6,7 @@ and English**.
 
 ## Features
 - **Files:** folders, search across all folders, sort, grid and list views, preview of images,
-  video, audio, PDF and text, thumbnails for PDF, video and music covers, rename, move, select
+  video, audio, PDF and text, thumbnails for images, PDF, video and music covers, rename, move, select
   several items to download as one ZIP or delete.
 - **Trash:** deleted files wait 30 days (`TRASH_DAYS`) before they are removed, and can be restored.
   They keep counting toward the quota until they leave the trash.
@@ -20,6 +20,8 @@ and English**.
   sign-in; online viewing that counts as a download; a folder can be downloaded as a ZIP; revocable.
 - **Apps:** pair a phone from Settings → Devices with a QR code; the app then uses the API with
   its own revocable key (no password stored on the phone). API reference: [docs/api.md](./docs/api.md).
+  The admin uploads the app's APK on the admin page; phones download and update it from the
+  server's `/app` page (with a QR code), no internet needed.
 - **Accounts:** per-user storage quota, optional two-factor sign-in (TOTP authenticator apps),
   change-password page, an admin panel for users, and a command-line tool.
 - **Admin dashboard:** disk usage (cloud files, other data, free), storage per user, a warning when

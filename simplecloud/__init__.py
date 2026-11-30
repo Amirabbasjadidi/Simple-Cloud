@@ -36,10 +36,8 @@ def create_app(overrides=None):
 
     os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
 
-    from . import admin, auth, cli, db, devices, files, i18n, jobs, shares, thumbs, trash, upload_links, uploads, zips
+    from . import admin, apps, auth, cli, db, devices, files, i18n, jobs, shares, thumbs, trash, upload_links, uploads, zips
     schema_ok = {"value": db.init_db(app)}
-    if not schema_ok["value"]:
-        app.logger.error("Database schema is out of date. Run `flask migrate --dry-run`, then `flask migrate`.")
 
     @app.before_request
     def require_current_schema():
@@ -48,6 +46,10 @@ def create_app(overrides=None):
             schema_ok["value"] = db.schema_version(conn) == db.LATEST_VERSION
             conn.close()
             if not schema_ok["value"]:
+                # Logged here, not at startup: `flask migrate` loads the app too, just before migrating.
+                if not schema_ok.get("logged"):
+                    app.logger.error("Database schema is out of date. Run `flask migrate --dry-run`, then `flask migrate`.")
+                    schema_ok["logged"] = True
                 return "Database upgrade required: run `flask migrate` on the server.", 503
         trash.maybe_housekeeping()
 
@@ -69,6 +71,7 @@ def create_app(overrides=None):
     app.register_blueprint(thumbs.bp)
     app.register_blueprint(upload_links.bp)
     app.register_blueprint(devices.bp)
+    app.register_blueprint(apps.bp)
     i18n.init_app(app)
 
     from markupsafe import Markup, escape

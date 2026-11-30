@@ -1,7 +1,8 @@
-"""Thumbnails for PDF, video and music, stored next to the file as <stored_name>.thumb.
+"""Thumbnails for images, PDF, video and music, stored next to the file as <stored_name>.thumb.
 
-- PDF and video: the browser that first lists the file draws page 1 / a frame and uploads a small
-  JPEG (PUT). The server has no PDF or video tools; the browser already has pdf.js and a video decoder.
+- Images, PDF and video: the browser that first lists the file draws a scaled copy / page 1 / a frame
+  and uploads a small JPEG (PUT). The server has no image, PDF or video tools; the browser has them.
+  Small images (files.SMALL_IMAGE) get none: they are their own thumbnail.
 - Music: the cover embedded in the file (ID3v2 APIC, as in most MP3s) is read here on first request.
 An empty .thumb file means "tried, nothing to show", so nobody tries again.
 """
@@ -101,9 +102,9 @@ def thumb(file_id):
 @bp.route("/files/<int:file_id>/thumb", methods=["PUT"])
 @login_required
 def put_thumb(file_id):
-    """A JPEG drawn by the browser (PDF page 1, a video frame); an empty body = no thumbnail."""
+    """A JPEG drawn by the browser (a scaled image, PDF page 1, a video frame); an empty body = no thumbnail."""
     row = _owned_file_or_404(file_id)
-    if preview_kind(row["mime_type"]) not in ("pdf", "video"):
+    if preview_kind(row["mime_type"]) not in ("image", "pdf", "video"):
         return jsonify(success=False, error="This file type has no generated thumbnail."), 400
     if (request.content_length or 0) > MAX_THUMB:
         return jsonify(success=False, error="Thumbnail too large."), 413

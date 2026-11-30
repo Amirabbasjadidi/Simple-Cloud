@@ -58,6 +58,46 @@
     <p id="fetch-limit-hint" class="hint">{{ _("Empty = no limit (for size, only each user's free space counts). Users ticked “No limit” in the list above are exempt from both limits.") }}</p>
 </section>
 
+<section class="card" aria-labelledby="android-title">
+    <div class="devices-head">
+        <h2 id="android-title">{{ _("Android app") }}</h2>
+        <a class="btn" href="{{ url_for('apps.download_page') }}" target="_blank" rel="noopener">{{ icon("qr") }}<span>{{ _("App download page") }}</span></a>
+    </div>
+    <p class="hint">{{ _("Phones on your network install and update the app from this server, without the internet. Upload the signed APK from the app's GitHub Releases page.") }}</p>
+    <p class="muted" id="apk-none" hidden>{{ _("No APK uploaded yet.") }}</p>
+    <dl class="kv" id="apk-info" hidden>
+        <dt>{{ _("Version") }}</dt><dd id="apk-version" dir="auto"></dd>
+        <dt>{{ _("Size") }}</dt><dd id="apk-size"></dd>
+        <dt>SHA-256</dt><dd><code id="apk-sha" class="secret" dir="ltr"></code></dd>
+        <dt>{{ _("Uploaded") }}</dt><dd id="apk-date"></dd>
+    </dl>
+    <form id="apk-upload-form" class="form form-inline" novalidate>
+        <div class="field">
+            <label for="apk-file">{{ _("New APK file") }}</label>
+            <input id="apk-file" type="file" accept=".apk,application/vnd.android.package-archive" required>
+        </div>
+        <div><button type="submit" class="btn btn-primary" id="apk-upload">{{ icon("upload") }}<span>{{ _("Upload") }}</span></button></div>
+    </form>
+    <div class="progress" id="apk-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"
+         aria-label="{{ _('Upload progress') }}" hidden><span></span></div>
+    <form id="apk-info-form" class="form apk-info-form" novalidate>
+        <div class="field">
+            <label for="apk-notes-fa">{{ _("Release notes (Persian)") }}</label>
+            <textarea id="apk-notes-fa" dir="rtl" lang="fa" maxlength="4000"></textarea>
+        </div>
+        <div class="field">
+            <label for="apk-notes-en">{{ _("Release notes (English)") }}</label>
+            <textarea id="apk-notes-en" dir="ltr" lang="en" maxlength="4000"></textarea>
+        </div>
+        <div class="field">
+            <label for="apk-min">{{ _("Minimum supported version code") }}</label>
+            <input id="apk-min" type="number" min="1" inputmode="numeric" placeholder="{{ _('None') }}" aria-describedby="apk-min-hint">
+            <small id="apk-min-hint" class="hint">{{ _("Apps with a lower version code must update before they can be used. Empty = no minimum.") }}</small>
+        </div>
+        <div><button type="submit" class="btn btn-primary">{{ _("Save") }}</button></div>
+    </form>
+</section>
+
 <dialog id="delete-dialog" class="dialog dialog-wide" aria-labelledby="delete-title" aria-describedby="delete-summary"
         data-default-quota="{{ config.DEFAULT_QUOTA_BYTES }}">
     <form method="dialog" id="delete-form" novalidate>

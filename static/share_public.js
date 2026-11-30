@@ -4,7 +4,6 @@
   const meta = document.getElementById("share-meta");
   if (meta) {
     document.getElementById("share-size").textContent = SC.formatBytes(Number(meta.dataset.size));
-    document.querySelectorAll("[data-bytes]").forEach((s) => { s.textContent = SC.formatBytes(Number(s.dataset.bytes)); });
     const exp = document.getElementById("share-expires");
     if (exp && meta.dataset.expires) {
       const d = new Date(Number(meta.dataset.expires) * 1000);

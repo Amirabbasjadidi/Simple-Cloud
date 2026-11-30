@@ -1,18 +1,7 @@
 "use strict";
 
 const T = SC.t;
-
-/* A QR code with whole pixels per module and the standard 4-module white quiet zone (ISO/IEC
-   18004), as big as fits in maxPx: scaling to a fixed size blurred the modules and made scanning
-   from a monitor unreliable. */
-function qrImage(text, maxPx, alt) {
-  const qr = qrcode(0, "M");  // vendored qrcode-generator
-  qr.addData(text);
-  qr.make();
-  const modules = qr.getModuleCount() + 8;  // + 4 quiet-zone modules on each side
-  const cell = Math.max(2, Math.floor(maxPx / modules));
-  return SC.el("img", { src: qr.createDataURL(cell, cell * 4), alt, width: cell * modules, height: cell * modules });
-}
+const { qrImage } = SC;
 document.getElementById("password-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const current = document.getElementById("current-password");
