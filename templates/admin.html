@@ -95,9 +95,10 @@
             <textarea id="apk-notes-en" dir="ltr" lang="en" maxlength="4000"></textarea>
         </div>
         <div class="field">
-            <label for="apk-min">{{ _("Minimum supported version code") }}</label>
-            <input id="apk-min" type="number" min="1" inputmode="numeric" placeholder="{{ _('None') }}" aria-describedby="apk-min-hint">
-            <small id="apk-min-hint" class="hint">{{ _("Apps with a lower version code must update before they can be used. Empty = no minimum.") }}</small>
+            <label for="apk-min">{{ _("Minimum supported version") }}</label>
+            <input id="apk-min" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" dir="ltr"
+                   placeholder="{{ _('None') }}" aria-describedby="apk-min-hint">
+            <small id="apk-min-hint" class="hint">{{ _("For example 1.0.1. Older apps must update before they can be used. Empty = no minimum.") }}</small>
         </div>
         <div><button type="submit" class="btn btn-primary">{{ _("Save") }}</button></div>
     </form>

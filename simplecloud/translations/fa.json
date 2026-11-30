@@ -518,7 +518,6 @@
   "Choose an APK file.": "یک فایل APK انتخاب کنید.",
   "This APK is older than the current one.": "این APK از نسخهٔ فعلی قدیمی‌تر است.",
   "No Android app has been uploaded yet.": "هنوز برنامهٔ اندرویدی بارگذاری نشده است.",
-  "The minimum version code must be a whole number.": "حداقل کد نسخه باید یک عدد صحیح باشد.",
   "This is not an Android app (APK) file.": "این فایل یک برنامهٔ اندروید (APK) نیست.",
   "AndroidManifest.xml could not be read.": "فایل AndroidManifest.xml خوانده نشد.",
   "AndroidManifest.xml is not a binary Android manifest.": "فایل AndroidManifest.xml یک مانیفست دودویی اندروید نیست.",
@@ -531,8 +530,6 @@
   "New APK file": "فایل APK جدید",
   "Release notes (Persian)": "یادداشت‌های انتشار (فارسی)",
   "Release notes (English)": "یادداشت‌های انتشار (انگلیسی)",
-  "Minimum supported version code": "حداقل کد نسخهٔ پشتیبانی‌شده",
-  "Apps with a lower version code must update before they can be used. Empty = no minimum.": "برنامه‌هایی با کد نسخهٔ پایین‌تر باید پیش از استفاده به‌روز شوند. خالی = بدون حداقل.",
   "No app yet? Install it on your phone first:": "هنوز برنامه را ندارید؟ اول آن را روی گوشی نصب کنید:",
   "Simple Cloud for Android": "سیمپل کلاد برای اندروید",
   "The Android app is not available on this server yet. Ask the administrator to upload it.": "برنامهٔ اندروید هنوز روی این سرور نیست. از مدیر بخواهید آن را بارگذاری کند.",
@@ -560,5 +557,8 @@
   "The APK on GitHub is too large.": "فایل APK در GitHub بیش از حد بزرگ است.",
   "Could not download from GitHub. Check the server's internet connection, or upload the APK by hand.": "دانلود از GitHub انجام نشد. اتصال سرور به اینترنت را بررسی کنید، یا APK را دستی بارگذاری کنید.",
   "GitHub returned an unexpected answer.": "پاسخ GitHub غیرمنتظره بود.",
-  "The downloaded APK does not match its SHA-256 checksum.": "APK دانلودشده با چک‌سام SHA-256 خودش یکی نیست."
+  "The downloaded APK does not match its SHA-256 checksum.": "APK دانلودشده با چک‌سام SHA-256 خودش یکی نیست.",
+  "Minimum supported version": "حداقل نسخهٔ پشتیبانی‌شده",
+  "For example 1.0.1. Older apps must update before they can be used. Empty = no minimum.": "مثلاً 1.0.1. برنامه‌های قدیمی‌تر باید پیش از استفاده به‌روز شوند. خالی = بدون حداقل.",
+  "Enter the minimum version like 1.0.1.": "حداقل نسخه را به شکل 1.0.1 وارد کنید."
 }

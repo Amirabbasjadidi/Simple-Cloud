@@ -64,6 +64,17 @@ def _string_pool(data, start):
     return out
 
 
+def version_code(value):
+    """The versionCode for "1.0.1" (major*10000 + minor*100 + patch, as the app's release workflow
+    numbers them) or for a plain code ("10001", 10001); None if it is neither."""
+    text = str(value).strip().lstrip("vV")
+    m = re.fullmatch(r"(\d+)\.(\d{1,2})\.(\d{1,2})", text)
+    if m:
+        major, minor, patch = map(int, m.groups())
+        return major * 10000 + minor * 100 + patch
+    return int(text) if text.isdigit() and int(text) > 0 else None
+
+
 def manifest_versions(data):
     """(versionCode, versionName) from a binary AndroidManifest.xml (AXML). Attributes are matched by
     resource id (android:versionCode 0x0101021b, android:versionName 0x0101021c), or by name if the
