@@ -289,5 +289,24 @@ const SC = (() => {
     }
   }
 
-  return { api, toast, confirm: confirmDialog, prompt: promptDialog, openDialog, formatBytes, formatDate, el, icon, t, num, lang, csrf, refreshUsage, pdfFrame, openPdf };
+  /* A QR code with whole pixels per module and the standard 4-module white quiet zone (ISO/IEC
+     18004), as big as fits in maxPx: scaling to a fixed size blurred the modules and made scanning
+     from a monitor unreliable. Needs static/vendor/qrcode.js on the page. */
+  function qrImage(text, maxPx, alt) {
+    const qr = qrcode(0, "M");  // vendored qrcode-generator
+    qr.addData(text);
+    qr.make();
+    const modules = qr.getModuleCount() + 8;  // + 4 quiet-zone modules on each side
+    const cell = Math.max(2, Math.floor(maxPx / modules));
+    return el("img", { src: qr.createDataURL(cell, cell * 4), alt, width: cell * modules, height: cell * modules });
+  }
+
+  // Server-rendered pages: <span data-bytes="123"> -> "123 B"; <div data-qr="text" data-qr-alt="..."> -> QR code.
+  // DOMContentLoaded: after the page's own scripts (vendor/qrcode.js) have loaded.
+  document.addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll("[data-bytes]").forEach((s) => { s.textContent = formatBytes(Number(s.dataset.bytes)); });
+    document.querySelectorAll("[data-qr]").forEach((box) => box.replaceChildren(qrImage(box.dataset.qr, 220, box.dataset.qrAlt || "")));
+  });
+
+  return { api, toast, confirm: confirmDialog, prompt: promptDialog, openDialog, formatBytes, formatDate, el, icon, t, num, lang, csrf, refreshUsage, pdfFrame, openPdf, qrImage };
 })();

@@ -181,6 +181,8 @@ fi
 # ---------------------------------------------------------------- database (creates or migrates, backs up first)
 log "Database setup / migration"
 cd "$INSTALL_DIR"
+FRESH=0
+[ -s "$(env_value DATABASE)" ] || FRESH=1  # no database yet: migrate creates it and prints the admin password
 runuser -u "$APP_USER" -- env SIMPLECLOUD_ENV_FILE="$ENV_FILE" "$INSTALL_DIR/venv/bin/flask" --app app migrate
 
 # ---------------------------------------------------------------- systemd
@@ -302,6 +304,8 @@ if curl -fsS -o /dev/null "http://127.0.0.1:8000/login"; then
 else
     echo "The service did not answer yet. Check: journalctl -u simplecloud -n 50"
 fi
-echo "Fresh install: the initial admin password was printed above (search for 'Initial admin')."
-echo "Missed it? Set a new one (asked for twice, hidden):"
-echo "  cd $INSTALL_DIR && sudo -u $APP_USER SIMPLECLOUD_ENV_FILE=$ENV_FILE venv/bin/flask --app app changepassword --username admin --force-change"
+if [ "$FRESH" -eq 1 ]; then
+    echo "Fresh install: the initial admin password was printed above (search for 'Initial admin')."
+    echo "Missed it? Set a new one (asked for twice, hidden):"
+    echo "  cd $INSTALL_DIR && sudo -u $APP_USER SIMPLECLOUD_ENV_FILE=$ENV_FILE venv/bin/flask --app app changepassword --username admin --force-change"
+fi

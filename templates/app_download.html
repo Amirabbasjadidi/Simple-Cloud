@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% set bare = true %}
+{% block title %}{{ _("Simple Cloud for Android") }}{% endblock %}
+{% block content %}
+<section class="card auth-card app-page" aria-labelledby="app-title">
+    <div class="auth-brand">{{ icon("cloud") }}</div>
+    <h1 id="app-title">{{ _("Simple Cloud for Android") }}</h1>
+    {% if not app %}
+        <p>{{ _("The Android app is not available on this server yet. Ask the administrator to upload it.") }}</p>
+    {% else %}
+        <p class="muted">{{ _("Version") }} <span dir="ltr">{{ app.version_name }}</span> · <span data-bytes="{{ app.size }}"></span></p>
+        {% if notes %}<div class="app-notes" dir="auto">{{ notes }}</div>{% endif %}
+        <div class="share-actions">
+            <a class="btn btn-primary btn-block" href="{{ url_for('apps.android_apk') }}" download>{{ icon("download") }}<span>{{ _("Download the app") }}</span></a>
+        </div>
+
+        <h2>{{ _("On a computer?") }}</h2>
+        <p>{{ _("Scan this code with your phone's camera to download the app on the phone:") }}</p>
+        <div class="qr" data-qr="{{ apk_url }}" data-qr-alt="{{ _('QR code with the download address:') }} {{ apk_url }}"></div>
+        <p class="muted hint" dir="ltr">{{ apk_url }}</p>
+
+        <h2>{{ _("Install") }}</h2>
+        <ol class="steps">
+            <li>{{ _("Open the downloaded file on your phone.") }}</li>
+            <li>{{ _("If Android says installing from this source isn't allowed, tap Settings, turn on “Allow from this source” for your browser or file manager, then go back.") }}</li>
+            <li>{{ _("Tap Install. Later versions install over this one; your files and pairing stay.") }}</li>
+            <li>{{ _("Open the app and connect it: on this website, go to Settings → Devices → Add device.") }}</li>
+        </ol>
+        <p class="hint">SHA-256: <code class="secret" dir="ltr">{{ app.sha256 }}</code></p>
+    {% endif %}
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/qrcode.js') }}"></script>
+{% endblock %}

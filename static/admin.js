@@ -409,3 +409,116 @@
 
   load();
 })();
+
+/* Android app: upload the APK, release notes, minimum version */
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const form = $("apk-upload-form");
+  if (!form) return;
+  const { api, toast, formatBytes } = SC;
+  const T = SC.t;
+  const bar = $("apk-progress");
+
+  function render(a) {
+    $("apk-none").hidden = Boolean(a);
+    $("apk-info").hidden = !a;
+    for (const f of $("apk-info-form").elements) f.disabled = !a;
+    if (!a) return;
+    $("apk-version").textContent = `${a.version_name} (${a.version_code})`;
+    $("apk-size").textContent = formatBytes(a.size);
+    $("apk-sha").textContent = a.sha256;
+    $("apk-date").textContent = new Date(a.uploaded_at * 1000).toLocaleString(SC.lang);
+    $("apk-notes-fa").value = a.notes.fa || "";
+    $("apk-notes-en").value = a.notes.en || "";
+    $("apk-min").value = a.min_version_code ?? "";
+  }
+
+  async function load() {
+    try {
+      render(await api("/api/app/android"));
+    } catch (e) {
+      if (e.status === 404) render(null); else toast(e.message, "error");
+    }
+  }
+
+  function progress(pct) {
+    bar.firstElementChild.style.inlineSize = `${pct}%`;
+    bar.setAttribute("aria-valuenow", String(Math.round(pct)));
+  }
+
+  // XHR, not fetch: upload progress for a file of tens of MB.
+  function send(file, force) {
+    return new Promise((resolve, reject) => {
+      const body = new FormData();
+      body.append("apk", file);
+      if (force) body.append("force", "1");
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/admin/app/android");
+      xhr.setRequestHeader("X-CSRFToken", SC.csrf);
+      xhr.responseType = "json";
+      xhr.upload.onprogress = (e) => { if (e.lengthComputable) progress((100 * e.loaded) / e.total); };
+      xhr.onload = () => {
+        const d = xhr.response || {};
+        if (xhr.status < 400 && d.success !== false) { resolve(d); return; }
+        const err = new Error(d.error ? T(d.error) : `${T("Request failed")} (HTTP ${xhr.status})`);
+        err.status = xhr.status;
+        err.data = d;
+        reject(err);
+      };
+      xhr.onerror = () => reject(new Error(T("Request failed")));
+      xhr.send(body);
+    });
+  }
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const file = $("apk-file").files[0];
+    if (!file) { toast(T("Choose an APK file."), "error"); $("apk-file").focus(); return; }
+    const btn = $("apk-upload");
+    btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    bar.hidden = false;
+    progress(0);
+    try {
+      let r;
+      try {
+        r = await send(file, false);
+      } catch (err) {
+        if (!err.data?.downgrade) throw err;
+        const ok = await SC.confirm(T("Version {uploaded} is older than the current version {current}. Phones that already have the newer version will not be offered it. Replace the current APK anyway?",
+          { uploaded: err.data.uploaded, current: err.data.current }), { title: T("Older version"), confirmText: T("Replace"), danger: true });
+        if (!ok) return;
+        progress(0);
+        r = await send(file, true);
+      }
+      render(r.app);
+      form.reset();
+      toast(T("Android app {version} uploaded.", { version: r.app.version_name }), "success");
+    } catch (err) {
+      toast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+      btn.removeAttribute("aria-busy");
+      bar.hidden = true;
+    }
+  });
+
+  $("apk-info-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    try {
+      const r = await api("/api/admin/app/android", { method: "PATCH", json: {
+        notes: { fa: $("apk-notes-fa").value, en: $("apk-notes-en").value },
+        min_version_code: $("apk-min").value || null } });
+      render(r.app);
+      toast(T("Settings saved."), "success");
+    } catch (err) {
+      toast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  load();
+})();

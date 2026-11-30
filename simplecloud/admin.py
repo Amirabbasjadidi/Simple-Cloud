@@ -1,11 +1,12 @@
 import functools
 import json
+import os
 import secrets
 
 from flask import Blueprint, abort, current_app, jsonify, render_template, request
 from flask_login import current_user, login_required
 
-from . import quota, system, users
+from . import apps, quota, system, users
 from .db import get_db, get_setting, set_setting
 from .events import log_event
 
@@ -218,6 +219,62 @@ def update_settings():
     db.commit()
     log_event("admin_update_settings", admin=current_user.username, changes=",".join(sorted(data)))
     return jsonify(success=True)
+
+
+# ---------------------------------------------------------------- Android app (APK hosting)
+
+@bp.route("/api/admin/app/android", methods=["POST"])
+@admin_api
+def upload_apk():
+    """Multipart: apk=<file>, force=1 to accept a lower versionCode than the current one."""
+    upload = request.files.get("apk")
+    if upload is None:
+        return jsonify(success=False, error="Choose an APK file."), 400
+    cfg = current_app.config
+    os.makedirs(apps.app_dir(cfg), exist_ok=True)
+    tmp = os.path.join(apps.app_dir(cfg), f"upload-{secrets.token_hex(8)}.tmp")
+    try:
+        upload.save(tmp)
+        meta = apps.read_apk(tmp)
+        db = get_db()
+        old = apps.current(db)
+        if old and meta["version_code"] < old["version_code"] and request.form.get("force") != "1":
+            return jsonify(success=False, downgrade=True, current=old["version_name"], uploaded=meta["version_name"],
+                           error="This APK is older than the current one."), 409
+        meta = apps.install(db, cfg, tmp, meta)
+        db.commit()
+    except apps.ApkError as e:
+        return jsonify(success=False, error=str(e)), 400
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    log_event("admin_app_upload", admin=current_user.username, version=meta["version_name"],
+              version_code=meta["version_code"], previous=old["version_name"] if old else None)
+    return jsonify(success=True, app=apps.public_json(meta))
+
+
+@bp.route("/api/admin/app/android", methods=["PATCH"])
+@admin_api
+def update_apk_info():
+    """{notes: {fa, en}, min_version_code: int|null}"""
+    data = request.get_json(silent=True) or {}
+    db = get_db()
+    meta = apps.current(db)
+    if meta is None:
+        return jsonify(success=False, error="No Android app has been uploaded yet."), 404
+    if "notes" in data:
+        notes = data["notes"] if isinstance(data["notes"], dict) else {}
+        meta["notes"] = {lang: str(notes.get(lang) or "").strip()[:4000] for lang in ("fa", "en")}
+    if "min_version_code" in data:
+        value = data["min_version_code"]
+        n = _whole(value)
+        if n is None or (value not in (None, "") and n < 1):
+            return jsonify(success=False, error="The minimum version code must be a whole number."), 400
+        meta["min_version_code"] = n or None
+    apps.save(db, meta)
+    db.commit()
+    log_event("admin_app_update", admin=current_user.username, changes=",".join(sorted(data)))
+    return jsonify(success=True, app=apps.public_json(meta))
 
 
 # ---------------------------------------------------------------- activity log

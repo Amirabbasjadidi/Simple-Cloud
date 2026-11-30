@@ -190,8 +190,13 @@
   function fileItem(f) {
     const k = kind(f);
     const thumb = el("span", { class: "thumb" });
-    if (k === "image" && f.mime_type !== "image/svg+xml") {
-      thumb.append(el("img", { src: f.preview_url, alt: "", loading: "lazy", decoding: "async" }));
+    if (f.preview_kind === "image" && f.thumb !== "ready") {
+      // No thumbnail (yet), or a small image that is its own: show the image; a missing one is made below.
+      const img = el("img", { src: f.preview_url, alt: "", loading: "lazy", decoding: "async" });
+      img.addEventListener("error", () => img.replaceWith(icon(k, "icon-lg")));
+      thumb.append(img);
+      if (f.thumb === "missing") thumb.dataset.makeThumb = JSON.stringify({ id: f.id, kind: "image",
+        size: f.size, preview: f.preview_url, thumb: f.thumb_url });
     } else if (f.thumb === "ready" || (f.thumb === "missing" && f.preview_kind === "audio")) {
       // audio: the server reads the embedded cover on first request; no cover -> back to the icon
       const img = el("img", { src: f.thumb_url, alt: "", loading: "lazy", decoding: "async",

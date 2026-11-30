@@ -34,7 +34,8 @@ CODE_LENGTH = 10
 LAST_SEEN_EVERY = 60  # seconds between last_seen writes for one device
 # What a device token may reach: blueprints, plus single endpoints of other blueprints.
 TOKEN_BLUEPRINTS = {"files", "uploads", "shares", "trash", "zips", "thumbs", "upload_links", "jobs"}
-TOKEN_ENDPOINTS = {"devices.me", "devices.version", "devices.translations", "devices.sign_out_self"}
+TOKEN_ENDPOINTS = {"devices.me", "devices.version", "devices.translations", "devices.sign_out_self",
+                   "apps.android_info", "apps.android_apk", "apps.download_page"}
 
 
 def _hash(value):
