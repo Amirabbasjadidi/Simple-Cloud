@@ -430,7 +430,8 @@
     $("apk-date").textContent = new Date(a.uploaded_at * 1000).toLocaleString(SC.lang);
     $("apk-notes-fa").value = a.notes.fa || "";
     $("apk-notes-en").value = a.notes.en || "";
-    $("apk-min").value = a.min_version_code ?? "";
+    const m = a.min_version_code;  // 10001 -> "1.0.1" (major*10000 + minor*100 + patch)
+    $("apk-min").value = m ? `${Math.floor(m / 10000)}.${Math.floor(m / 100) % 100}.${m % 100}` : "";
   }
 
   async function load() {
@@ -523,7 +524,7 @@
     try {
       const r = await api("/api/admin/app/android", { method: "PATCH", json: {
         notes: { fa: $("apk-notes-fa").value, en: $("apk-notes-en").value },
-        min_version_code: $("apk-min").value || null } });
+        min_version_code: $("apk-min").value.trim() || null } });
       render(r.app);
       toast(T("Settings saved."), "success");
     } catch (err) {

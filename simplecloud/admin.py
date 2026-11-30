@@ -273,7 +273,7 @@ def fetch_apk_from_github():
 @bp.route("/api/admin/app/android", methods=["PATCH"])
 @admin_api
 def update_apk_info():
-    """{notes: {fa, en}, min_version_code: int|null}"""
+    """{notes: {fa, en}, min_version_code: "1.0.1" | 10001 | null}"""
     data = request.get_json(silent=True) or {}
     db = get_db()
     meta = apps.current(db)
@@ -284,10 +284,10 @@ def update_apk_info():
         meta["notes"] = {lang: str(notes.get(lang) or "").strip()[:4000] for lang in ("fa", "en")}
     if "min_version_code" in data:
         value = data["min_version_code"]
-        n = _whole(value)
-        if n is None or (value not in (None, "") and n < 1):
-            return jsonify(success=False, error="The minimum version code must be a whole number."), 400
-        meta["min_version_code"] = n or None
+        code = apps.version_code(value) if value not in (None, "") else None
+        if value not in (None, "") and code is None:
+            return jsonify(success=False, error="Enter the minimum version like 1.0.1."), 400
+        meta["min_version_code"] = code
     apps.save(db, meta)
     db.commit()
     log_event("admin_app_update", admin=current_user.username, changes=",".join(sorted(data)))

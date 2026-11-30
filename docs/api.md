@@ -223,7 +223,8 @@ server downloads the latest release's `simplecloud-<version>.apk` and checks it 
  "sha256": "5da8…0c53", "download_url": "/app/android.apk",
  "notes": {"fa": "…", "en": "…"}, "min_version_code": 10000, "uploaded_at": 1795000000.0}
 ```
-`404` when no APK has been uploaded. `notes` values may be empty strings. `min_version_code`
+`404` when no APK has been uploaded. `notes` values may be empty strings. `min_version_code` (the
+admin enters it as a version such as `1.0.1`; stored as major*10000 + minor*100 + patch)
 `null` = no minimum; an app whose versionCode is lower should require the update before use.
 `version_code` can go down if the admin deliberately replaced the APK with an older one: offer an
 update only when it is higher than the installed one. Sent with `Cache-Control: no-cache`.

@@ -8,7 +8,7 @@ import zipfile
 import pytest
 
 from conftest import login, upload
-from simplecloud.apps import ApkError, manifest_versions, read_apk
+from simplecloud.apps import ApkError, manifest_versions, read_apk, version_code
 from test_admin import setup
 from test_devices import bearer, pair
 
@@ -60,6 +60,11 @@ def test_manifest_parser(utf8, resource_map):
         manifest_versions(b"<manifest/>")
 
 
+def test_version_code():
+    assert [version_code(v) for v in ("1.0.1", "v2.3.4", " 1.10.0 ", "10203", 10203)] == [10001, 20304, 11000, 10203, 10203]
+    assert [version_code(v) for v in ("1.0", "1.100.0", "x", "0", "-5", "1.0.1.2")] == [None] * 6
+
+
 @pytest.mark.skipif(not REAL_APKS, reason="no APK built in the Android repo")
 def test_real_apk():
     info = read_apk(REAL_APKS[0])
@@ -91,6 +96,9 @@ def test_upload_update_and_public_endpoints(app):
     r = boss.patch("/api/admin/app/android", json={"notes": {"fa": "تغییرات", "en": "Changes"}, "min_version_code": 10000})
     assert r.json["success"]
     assert boss.patch("/api/admin/app/android", json={"min_version_code": "x"}).status_code == 400
+    assert boss.patch("/api/admin/app/android", json={"min_version_code": "1.0.1"}).json["app"]["min_version_code"] == 10001
+    assert boss.patch("/api/admin/app/android", json={"min_version_code": ""}).json["app"]["min_version_code"] is None
+    assert boss.patch("/api/admin/app/android", json={"min_version_code": 10000}).json["success"]
 
     info = anon.get("/api/app/android").json
     assert info == {"version_name": "1.2.3", "version_code": 10203, "size": len(data),
