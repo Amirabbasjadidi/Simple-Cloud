@@ -213,8 +213,9 @@ List: `GET /api/upload-links` (optionally `?folder_id=<id>|root`). Revoke: `DELE
 
 ## 8. App updates (no auth)
 
-The admin uploads the signed APK on the admin page; phones install and update it from the server,
-without the internet. These endpoints need no sign-in and also work with a device token.
+The admin uploads the signed APK on the admin page, or presses "Get the latest from GitHub" (the
+server downloads the latest release's `simplecloud-<version>.apk` and checks it against
+`simplecloud-<version>.apk.sha256`). Phones install and update it from the server, without the internet. These endpoints need no sign-in and also work with a device token.
 
 ### `GET /api/app/android`
 ```json

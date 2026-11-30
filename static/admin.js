@@ -470,38 +470,51 @@
     });
   }
 
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const file = $("apk-file").files[0];
-    if (!file) { toast(T("Choose an APK file."), "error"); $("apk-file").focus(); return; }
-    const btn = $("apk-upload");
-    btn.disabled = true;
+  /* Upload by hand or from GitHub: attempt(force) sends the request; an older version asks first. */
+  async function install(btn, attempt, { indeterminate = false } = {}) {
+    const buttons = [$("apk-upload"), $("apk-github")];
+    buttons.forEach((b) => { b.disabled = true; });
     btn.setAttribute("aria-busy", "true");
+    bar.classList.toggle("progress-indeterminate", indeterminate);
     bar.hidden = false;
     progress(0);
+    if (indeterminate) bar.removeAttribute("aria-valuenow");  // no percentage to report
+    if (indeterminate) $("apk-status").textContent = T("Downloading the latest release from GitHub…");
     try {
       let r;
       try {
-        r = await send(file, false);
+        r = await attempt(false);
       } catch (err) {
         if (!err.data?.downgrade) throw err;
         const ok = await SC.confirm(T("Version {uploaded} is older than the current version {current}. Phones that already have the newer version will not be offered it. Replace the current APK anyway?",
           { uploaded: err.data.uploaded, current: err.data.current }), { title: T("Older version"), confirmText: T("Replace"), danger: true });
         if (!ok) return;
         progress(0);
-        r = await send(file, true);
+        r = await attempt(true);
       }
       render(r.app);
       form.reset();
-      toast(T("Android app {version} uploaded.", { version: r.app.version_name }), "success");
+      toast(r.unchanged ? T("Version {version} is already the current one.", { version: r.app.version_name })
+        : T("Android app {version} uploaded.", { version: r.app.version_name }), "success");
     } catch (err) {
-      toast(err.message, "error");
+      toast(err.message, "error", 10000);
     } finally {
-      btn.disabled = false;
+      buttons.forEach((b) => { b.disabled = false; });
       btn.removeAttribute("aria-busy");
       bar.hidden = true;
+      $("apk-status").textContent = "";
     }
+  }
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const file = $("apk-file").files[0];
+    if (!file) { toast(T("Choose an APK file."), "error"); $("apk-file").focus(); return; }
+    install($("apk-upload"), (force) => send(file, force));
   });
+
+  $("apk-github").addEventListener("click", (e) => install(e.currentTarget,
+    (force) => api("/api/admin/app/android/github", { method: "POST", json: { force } }), { indeterminate: true }));
 
   $("apk-info-form").addEventListener("submit", async (e) => {
     e.preventDefault();

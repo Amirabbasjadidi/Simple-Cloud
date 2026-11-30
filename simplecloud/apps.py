@@ -13,6 +13,7 @@ import struct
 import time
 import zipfile
 
+import requests
 from flask import Blueprint, abort, current_app, jsonify, render_template, send_file, url_for
 
 from .db import get_db, get_setting, set_setting
@@ -115,6 +116,48 @@ def read_apk(path):
         for block in iter(lambda: f.read(1024 * 1024), b""):
             sha.update(block)
     return {"version_code": code, "version_name": name, "size": os.path.getsize(path), "sha256": sha.hexdigest()}
+
+
+GITHUB_API = "https://api.github.com"
+MAX_APK = 300 * 1024 * 1024
+APK_ASSET = re.compile(r"^simplecloud-.+\.apk$")
+
+
+def fetch_github(repo, dest):
+    """Download the latest release's simplecloud-<version>.apk of repo (owner/name) to dest and check
+    it against the release's .sha256 file. ApkError on any failure."""
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "SimpleCloud"}
+    try:
+        r = requests.get(f"{GITHUB_API}/repos/{repo}/releases/latest", headers=headers, timeout=20)
+        if r.status_code == 404:
+            raise ApkError("No release was found on GitHub.")
+        r.raise_for_status()
+        assets = {a["name"]: a["browser_download_url"] for a in r.json().get("assets", [])}
+        prefix = f"https://github.com/{repo}/releases/download/"  # only this repository's own files
+        apk = next((n for n in assets if APK_ASSET.match(n) and assets[n].startswith(prefix)), None)
+        if apk is None:
+            raise ApkError("The latest GitHub release has no APK file.")
+        if not assets.get(apk + ".sha256", "").startswith(prefix):
+            raise ApkError("The GitHub release has no SHA-256 file for the APK.")
+        sums = requests.get(assets[apk + ".sha256"], headers=headers, timeout=20)
+        sums.raise_for_status()
+        expected = (sums.text.split() or [""])[0].lower()
+        sha = hashlib.sha256()
+        size = 0
+        with requests.get(assets[apk], headers=headers, timeout=(20, 60), stream=True) as dl, open(dest, "wb") as f:
+            dl.raise_for_status()
+            for block in dl.iter_content(1024 * 1024):
+                size += len(block)
+                if size > MAX_APK:
+                    raise ApkError("The APK on GitHub is too large.")
+                sha.update(block)
+                f.write(block)
+    except requests.RequestException:
+        raise ApkError("Could not download from GitHub. Check the server's internet connection, or upload the APK by hand.")
+    except (ValueError, KeyError, TypeError, AttributeError):  # unexpected API answer
+        raise ApkError("GitHub returned an unexpected answer.")
+    if sha.hexdigest() != expected:
+        raise ApkError("The downloaded APK does not match its SHA-256 checksum.")
 
 
 def current(db):
