@@ -526,7 +526,6 @@
   "AndroidManifest.xml has no <manifest> element.": "فایل AndroidManifest.xml عنصر <manifest> ندارد.",
   "Android app": "برنامهٔ اندروید",
   "App download page": "صفحهٔ دانلود برنامه",
-  "Phones on your network install and update the app from this server, without the internet. Upload the signed APK from the app's GitHub Releases page.": "گوشی‌های شبکهٔ شما برنامه را بدون اینترنت از همین سرور نصب و به‌روز می‌کنند. فایل APK امضاشده را از صفحهٔ Releases برنامه در GitHub بارگذاری کنید.",
   "No APK uploaded yet.": "هنوز APK بارگذاری نشده است.",
   "Version": "نسخه",
   "New APK file": "فایل APK جدید",
@@ -549,5 +548,17 @@
   "Version {uploaded} is older than the current version {current}. Phones that already have the newer version will not be offered it. Replace the current APK anyway?": "نسخهٔ {uploaded} از نسخهٔ فعلی {current} قدیمی‌تر است. به گوشی‌هایی که نسخهٔ جدیدتر را دارند پیشنهاد نمی‌شود. با این حال APK فعلی جایگزین شود؟",
   "Older version": "نسخهٔ قدیمی‌تر",
   "Replace": "جایگزین کن",
-  "Android app {version} uploaded.": "برنامهٔ اندروید {version} بارگذاری شد."
+  "Android app {version} uploaded.": "برنامهٔ اندروید {version} بارگذاری شد.",
+  "Phones on your network install and update the app from this server, without the internet. Upload the signed APK by hand, or let the server download the latest GitHub release.": "گوشی‌های شبکهٔ شما برنامه را بدون اینترنت از همین سرور نصب و به‌روز می‌کنند. فایل APK امضاشده را دستی بارگذاری کنید، یا بگذارید سرور آخرین نسخهٔ منتشرشده در GitHub را دریافت کند.",
+  "Get the latest from GitHub": "دریافت آخرین نسخه از GitHub",
+  "The server downloads the newest release of %(repo)s and checks its SHA-256. Needs internet on the server.": "سرور جدیدترین نسخهٔ منتشرشدهٔ %(repo)s را دانلود و SHA-256 آن را بررسی می‌کند. سرور باید به اینترنت وصل باشد.",
+  "Downloading the latest release from GitHub…": "در حال دانلود آخرین نسخه از GitHub…",
+  "Version {version} is already the current one.": "نسخهٔ {version} همین حالا نسخهٔ فعلی است.",
+  "No release was found on GitHub.": "هیچ نسخهٔ منتشرشده‌ای در GitHub پیدا نشد.",
+  "The latest GitHub release has no APK file.": "آخرین نسخهٔ منتشرشده در GitHub فایل APK ندارد.",
+  "The GitHub release has no SHA-256 file for the APK.": "نسخهٔ منتشرشده در GitHub فایل SHA-256 برای APK ندارد.",
+  "The APK on GitHub is too large.": "فایل APK در GitHub بیش از حد بزرگ است.",
+  "Could not download from GitHub. Check the server's internet connection, or upload the APK by hand.": "دانلود از GitHub انجام نشد. اتصال سرور به اینترنت را بررسی کنید، یا APK را دستی بارگذاری کنید.",
+  "GitHub returned an unexpected answer.": "پاسخ GitHub غیرمنتظره بود.",
+  "The downloaded APK does not match its SHA-256 checksum.": "APK دانلودشده با چک‌سام SHA-256 خودش یکی نیست."
 }

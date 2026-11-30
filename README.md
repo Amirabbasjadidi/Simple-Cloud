@@ -20,8 +20,9 @@ and English**.
   sign-in; online viewing that counts as a download; a folder can be downloaded as a ZIP; revocable.
 - **Apps:** pair a phone from Settings → Devices with a QR code; the app then uses the API with
   its own revocable key (no password stored on the phone). API reference: [docs/api.md](./docs/api.md).
-  The admin uploads the app's APK on the admin page; phones download and update it from the
-  server's `/app` page (with a QR code), no internet needed.
+  The admin uploads the app's APK on the admin page (or has the server fetch the latest GitHub
+  release with one button); phones download and update it from the server's `/app` page (with a QR
+  code), with no internet needed on the phones.
 - **Accounts:** per-user storage quota, optional two-factor sign-in (TOTP authenticator apps),
   change-password page, an admin panel for users, and a command-line tool.
 - **Admin dashboard:** disk usage (cloud files, other data, free), storage per user, a warning when
@@ -72,6 +73,7 @@ variables override them. The most useful ones:
 | `BACKUP_MAX_AGE_HOURS`, `LOW_DISK_PERCENT` | 26, 10 | Dashboard warnings: newest database backup older than this; less free disk than this. |
 | `STATS_CACHE_SECONDS` | 60 | How long the dashboard's storage figures are cached. |
 | `TRASH_DAYS` | 30 | Days a deleted file stays in the trash before it is removed for good. |
+| `ANDROID_RELEASES_REPO` | `Amirabbasjadidi/Simple-Cloud-Android` | GitHub repository the admin page's "Get the latest from GitHub" button downloads the APK from. |
 | `EVENTS_KEEP_DAYS` | 180 | Days the admin activity log keeps an event. |
 | `SHARE_GRANT_SECONDS` | 43200 (12 h) | After a share-link download is counted, that browser or download manager may resume, retry and fetch in parallel segments for this long without using up the download limit. |
 | `LOGIN_MAX_FAILURES_USER` / `_IP`, `LOGIN_LOCKOUT_SECONDS` | 5 / 20, 900 | Login lockout. |

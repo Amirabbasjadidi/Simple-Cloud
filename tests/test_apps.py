@@ -141,3 +141,93 @@ def test_image_thumbnails(two_users):
     assert alice.get(f"/files/{big}/thumb").data == jpeg
     assert [f for f in alice.get("/api/files").json["files"] if f["id"] == big][0]["thumb"] == "ready"
     assert alice.put(f"/files/{small}/thumb", data=b"").json["thumb"] == "none"
+
+
+class FakeResponse:
+    def __init__(self, status=200, body=b"", data=None):
+        self.status_code, self.content, self.data = status, body, data
+        self.text = body.decode(errors="replace")
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            import requests
+            raise requests.HTTPError(str(self.status_code))
+
+    def json(self):
+        return self.data
+
+    def iter_content(self, n):
+        return [self.content[i:i + n] for i in range(0, len(self.content), n)]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def fake_github(monkeypatch, data, sha=None, assets=None):
+    import requests
+    import simplecloud.apps as apps_mod
+    base = "https://github.com/Amirabbasjadidi/Simple-Cloud-Android/releases/download/v1.2.3/"
+    if assets is None:
+        assets = [{"name": "simplecloud-1.2.3.apk", "browser_download_url": base + "simplecloud-1.2.3.apk"},
+                  {"name": "simplecloud-1.2.3.apk.sha256", "browser_download_url": base + "simplecloud-1.2.3.apk.sha256"}]
+    sha = sha or hashlib.sha256(data).hexdigest()
+    calls = []
+
+    def get(url, **kw):
+        calls.append(url)
+        if url.endswith("/releases/latest"):
+            return FakeResponse(data={"tag_name": "v1.2.3", "assets": assets})
+        if url.endswith(".sha256"):
+            return FakeResponse(body=f"{sha}  simplecloud-1.2.3.apk\n".encode())
+        if url.endswith(".apk"):
+            return FakeResponse(body=data)
+        raise requests.ConnectionError(url)
+    monkeypatch.setattr(apps_mod.requests, "get", get)
+    return calls
+
+
+def test_fetch_from_github(app, monkeypatch):
+    boss, alice, _ = setup(app)
+    data = apk(10203, "1.2.3")
+    calls = fake_github(monkeypatch, data)
+    assert alice.post("/api/admin/app/android/github", json={}).status_code == 403
+    r = boss.post("/api/admin/app/android/github", json={})
+    assert r.json["success"] and r.json["app"]["version_name"] == "1.2.3"
+    assert calls[0] == "https://api.github.com/repos/Amirabbasjadidi/Simple-Cloud-Android/releases/latest"
+    assert app.test_client().get("/app/android.apk").data == data
+    assert boss.post("/api/admin/app/android/github", json={}).json["unchanged"]  # same file again
+    events = boss.get("/api/admin/events").json["events"]
+    assert [e["details"]["source"] for e in events if e["event"] == "admin_app_upload"] == ["github"]
+
+    fake_github(monkeypatch, apk(10100, "1.1.0"))  # an older release needs force
+    assert boss.post("/api/admin/app/android/github", json={}).status_code == 409
+    assert boss.post("/api/admin/app/android/github", json={"force": True}).json["app"]["version_code"] == 10100
+
+
+@pytest.mark.parametrize("case", ["bad_sha", "no_apk", "other_host", "no_sha_file", "offline"])
+def test_fetch_from_github_failures(app, monkeypatch, case):
+    boss, _, _ = setup(app)
+    data = apk(10203, "1.2.3")
+    if case == "bad_sha":
+        fake_github(monkeypatch, data, sha="0" * 64)
+    elif case == "no_apk":
+        fake_github(monkeypatch, data, assets=[])
+    elif case == "other_host":
+        fake_github(monkeypatch, data, assets=[{"name": "simplecloud-1.2.3.apk", "browser_download_url": "https://evil.example/x.apk"}])
+    elif case == "no_sha_file":
+        fake_github(monkeypatch, data, assets=[{"name": "simplecloud-1.2.3.apk", "browser_download_url":
+                    "https://github.com/Amirabbasjadidi/Simple-Cloud-Android/releases/download/v1.2.3/simplecloud-1.2.3.apk"}])
+    else:
+        import requests
+        import simplecloud.apps as apps_mod
+
+        def offline(url, **kw):
+            raise requests.ConnectionError("no network")
+        monkeypatch.setattr(apps_mod.requests, "get", offline)
+    r = boss.post("/api/admin/app/android/github", json={})
+    assert r.status_code == 400 and not r.json["success"]
+    assert app.test_client().get("/api/app/android").status_code == 404
+    assert not os.listdir(os.path.join(os.path.dirname(app.config["DATABASE"]), "app"))  # no temp files left

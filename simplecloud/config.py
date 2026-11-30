@@ -82,6 +82,8 @@ def load_config():
         "SHARE_GRANT_SECONDS": get_int("SHARE_GRANT_SECONDS", 12 * 3600),
         # Deleted files stay in the trash (still counting toward the quota) for this many days.
         "TRASH_DAYS": get_int("TRASH_DAYS", 30),
+        # GitHub repository (owner/name) whose latest release the admin page can fetch the Android APK from.
+        "ANDROID_RELEASES_REPO": get("ANDROID_RELEASES_REPO", "Amirabbasjadidi/Simple-Cloud-Android"),
         # Activity log rows (admin dashboard) older than this are removed.
         "EVENTS_KEEP_DAYS": get_int("EVENTS_KEEP_DAYS", 180),
         # Flask-Limiter: coarse per-worker limits; memory:// is per process.

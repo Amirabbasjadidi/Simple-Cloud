@@ -63,7 +63,7 @@
         <h2 id="android-title">{{ _("Android app") }}</h2>
         <a class="btn" href="{{ url_for('apps.download_page') }}" target="_blank" rel="noopener">{{ icon("qr") }}<span>{{ _("App download page") }}</span></a>
     </div>
-    <p class="hint">{{ _("Phones on your network install and update the app from this server, without the internet. Upload the signed APK from the app's GitHub Releases page.") }}</p>
+    <p class="hint">{{ _("Phones on your network install and update the app from this server, without the internet. Upload the signed APK by hand, or let the server download the latest GitHub release.") }}</p>
     <p class="muted" id="apk-none" hidden>{{ _("No APK uploaded yet.") }}</p>
     <dl class="kv" id="apk-info" hidden>
         <dt>{{ _("Version") }}</dt><dd id="apk-version" dir="auto"></dd>
@@ -78,8 +78,13 @@
         </div>
         <div><button type="submit" class="btn btn-primary" id="apk-upload">{{ icon("upload") }}<span>{{ _("Upload") }}</span></button></div>
     </form>
+    <div class="backup-actions apk-github">
+        <button type="button" class="btn" id="apk-github" aria-describedby="apk-github-hint">{{ icon("globe-down") }}<span>{{ _("Get the latest from GitHub") }}</span></button>
+        <p class="muted hint" id="apk-github-hint">{{ _("The server downloads the newest release of %(repo)s and checks its SHA-256. Needs internet on the server.", repo="⁨" ~ config.ANDROID_RELEASES_REPO ~ "⁩") }}</p>
+    </div>
     <div class="progress" id="apk-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"
          aria-label="{{ _('Upload progress') }}" hidden><span></span></div>
+    <p class="muted hint" id="apk-status" role="status" aria-live="polite"></p>
     <form id="apk-info-form" class="form apk-info-form" novalidate>
         <div class="field">
             <label for="apk-notes-fa">{{ _("Release notes (Persian)") }}</label>

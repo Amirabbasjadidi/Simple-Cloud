@@ -223,22 +223,20 @@ def update_settings():
 
 # ---------------------------------------------------------------- Android app (APK hosting)
 
-@bp.route("/api/admin/app/android", methods=["POST"])
-@admin_api
-def upload_apk():
-    """Multipart: apk=<file>, force=1 to accept a lower versionCode than the current one."""
-    upload = request.files.get("apk")
-    if upload is None:
-        return jsonify(success=False, error="Choose an APK file."), 400
+def _install_apk(save, force, source):
+    """save(tmp_path) writes the new APK (or raises ApkError); it is checked and becomes current.
+    A lower versionCode than the current one needs force; the same file again changes nothing."""
     cfg = current_app.config
     os.makedirs(apps.app_dir(cfg), exist_ok=True)
     tmp = os.path.join(apps.app_dir(cfg), f"upload-{secrets.token_hex(8)}.tmp")
     try:
-        upload.save(tmp)
+        save(tmp)
         meta = apps.read_apk(tmp)
         db = get_db()
         old = apps.current(db)
-        if old and meta["version_code"] < old["version_code"] and request.form.get("force") != "1":
+        if old and meta["sha256"] == old["sha256"] and os.path.isfile(apps.apk_path(cfg)):
+            return jsonify(success=True, unchanged=True, app=apps.public_json(old))
+        if old and meta["version_code"] < old["version_code"] and not force:
             return jsonify(success=False, downgrade=True, current=old["version_name"], uploaded=meta["version_name"],
                            error="This APK is older than the current one."), 409
         meta = apps.install(db, cfg, tmp, meta)
@@ -248,9 +246,28 @@ def upload_apk():
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)
-    log_event("admin_app_upload", admin=current_user.username, version=meta["version_name"],
+    log_event("admin_app_upload", admin=current_user.username, source=source, version=meta["version_name"],
               version_code=meta["version_code"], previous=old["version_name"] if old else None)
     return jsonify(success=True, app=apps.public_json(meta))
+
+
+@bp.route("/api/admin/app/android", methods=["POST"])
+@admin_api
+def upload_apk():
+    """Multipart: apk=<file>, force=1 to accept a lower versionCode than the current one."""
+    upload = request.files.get("apk")
+    if upload is None:
+        return jsonify(success=False, error="Choose an APK file."), 400
+    return _install_apk(upload.save, request.form.get("force") == "1", "upload")
+
+
+@bp.route("/api/admin/app/android/github", methods=["POST"])
+@admin_api
+def fetch_apk_from_github():
+    """{force: bool}: download the latest GitHub release's APK (checked against its .sha256)."""
+    repo = current_app.config["ANDROID_RELEASES_REPO"]
+    force = bool((request.get_json(silent=True) or {}).get("force"))
+    return _install_apk(lambda tmp: apps.fetch_github(repo, tmp), force, "github")
 
 
 @bp.route("/api/admin/app/android", methods=["PATCH"])

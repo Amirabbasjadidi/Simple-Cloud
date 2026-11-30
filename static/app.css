@@ -610,6 +610,8 @@ tbody th { font-weight: 600; }
 .kv dd { margin: 0; overflow-wrap: anywhere; }
 .apk-info-form { margin-block-start: var(--space-5); }
 #apk-progress { margin-block-start: var(--space-3); }
+.apk-github { margin-block-start: var(--space-3); }
+.apk-github .hint { flex: 1 1 16rem; }
 .app-notes { white-space: pre-line; overflow-wrap: anywhere; margin-block-end: var(--space-4); }
 .app-page h2 { font-size: var(--text-md); margin-block-start: var(--space-5); }
 .backup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
