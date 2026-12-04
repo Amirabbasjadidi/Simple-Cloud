@@ -1,46 +1,106 @@
+<div align="center">
+
+<img src="static/cloud.png" alt="Simple Cloud logo" width="120">
+
 # Simple Cloud
 
-A small self-hosted file cloud for a team or a home network: Flask + SQLite, plain HTML/CSS/JS,
-one installer script for Ubuntu/Debian. The interface is in **Persian (default, right-to-left)
-and English**.
+**A small, self-hosted file cloud for your home or team network.**
 
-## Features
-- **Files:** folders, search across all folders, sort, grid and list views, preview of images,
-  video, audio, PDF and text, thumbnails for images, PDF, video and music covers, rename, move, select
-  several items to download as one ZIP or delete.
-- **Trash:** deleted files wait 30 days (`TRASH_DAYS`) before they are removed, and can be restored.
-  They keep counting toward the quota until they leave the trash.
-- **Upload:** drag and drop, many files at once, into a folder you choose, chunked and resumable
-  (a dropped connection or re-selecting the same file continues where it stopped).
-- **Upload links:** others upload into one of your folders, with optional expiry, password, file
-  limit and required sign-in (then each file shows who uploaded it).
-- **Fetch from URL:** the server downloads files in the background with progress; private and
-  internal addresses are refused (SSRF protection, with correct TLS checks for HTTPS sources).
-- **Share links** for files and folders: optional expiry, password, download limit and required
-  sign-in; online viewing that counts as a download; a folder can be downloaded as a ZIP; revocable.
-- **Apps:** pair a phone from Settings → Devices with a QR code; the app then uses the API with
-  its own revocable key (no password stored on the phone). API reference: [docs/api.md](./docs/api.md).
-  The admin uploads the app's APK on the admin page (or has the server fetch the latest GitHub
-  release with one button); phones download and update it from the server's `/app` page (with a QR
-  code), with no internet needed on the phones.
-- **Accounts:** per-user storage quota, optional two-factor sign-in (TOTP authenticator apps),
-  change-password page, an admin panel for users, and a command-line tool.
-- **Admin dashboard:** disk usage (cloud files, other data, free), storage per user, a warning when
-  the quotas add up to more than the disk can hold or a user is unlimited, the largest files,
-  database backups with a "Back up now" button, an activity log filterable by user, action,
-  dates and text.
-- **Security:** every user sees only their own files; math captcha and login lockout shared by all
-  workers; CSRF protection; strict Content-Security-Policy; uploads stored under random names.
-- **Interface:** mobile-first, light and dark mode, keyboard and screen-reader friendly (WCAG AA
-  contrast), fonts bundled locally (Vazirmatn, Fira Sans), so it works on a network without internet.
-- **Operations:** a nightly database backup (optional systemd timer, can write to a NAS), a
-  manual full backup with all uploads, safe resumable database migrations, structured logs.
+Files, sharing, an Android app and an admin panel, with one installer script and no internet needed.
 
-It is designed to run on a LAN over **plain HTTP** (for example `http://cloud.local`). Nothing in
-the app requires HTTPS.
+[![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](./LICENSE)
+![Python](https://img.shields.io/badge/python-3-3776AB?logo=python&logoColor=white)
+![Flask](https://img.shields.io/badge/flask-3-000000?logo=flask&logoColor=white)
+![SQLite](https://img.shields.io/badge/sqlite-003B57?logo=sqlite&logoColor=white)
+![Languages](https://img.shields.io/badge/UI-فارسی%20%7C%20English-4BA3E3)
 
-## Install
-On a fresh Ubuntu Server 24.04:
+[Install](#-install) · [Features](#-features) · [Android app](#-android-app) · [Configuration](#%EF%B8%8F-configuration) · [Development](#-development)
+
+</div>
+
+---
+
+## ✨ Why Simple Cloud
+
+- **Runs on your LAN.** Plain HTTP on a name like `http://cloud.local`. Fonts and scripts are bundled, so nothing loads from the internet.
+- **Small and easy to understand.** Flask + SQLite + plain HTML/CSS/JS. There's no build step and no extra database server.
+- **Persian first.** The interface is right-to-left Persian by default, and English is one click away.
+- **One command to install** on Ubuntu or Debian, and the same command upgrades it.
+
+## 🚀 Features
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### 📁 Files
+- Folders, search across all folders, sorting, grid and list views
+- Previews for images, video, audio, PDF and text
+- Thumbnails for images, PDFs, videos and music covers
+- Rename, move, and multi-select to download as ZIP or delete
+- **Trash:** restore within 30 days (`TRASH_DAYS`)
+
+</td>
+<td width="50%" valign="top">
+
+### ⬆️ Upload
+- Drag and drop many files at once
+- Chunked and **resumable**: a dropped connection continues where it stopped
+- **Fetch from URL:** the server downloads in the background with a progress bar (private addresses are blocked)
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### 🔗 Sharing
+- **Share links** for files and folders, with optional expiry, password, download limit and required sign-in
+- Folders download as ZIP, and every link can be revoked
+- **Upload links:** let others drop files into one of your folders
+
+</td>
+<td valign="top">
+
+### 🛡️ Accounts & security
+- Per-user storage quota and optional **two-factor sign-in** (TOTP)
+- Users only see their own files
+- Captcha, login lockout, CSRF protection, strict CSP
+- Uploads are stored under random names
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### 📊 Admin dashboard
+- Disk usage, storage per user and the largest files
+- Warnings for over-committed quotas, low disk space and old backups
+- A searchable activity log
+- Users can be managed in the web panel or from the [command line](./User%20management%20cli.md)
+
+</td>
+<td valign="top">
+
+### 🎨 Interface
+- Mobile-first, with light and dark mode
+- Keyboard and screen-reader friendly (WCAG AA contrast)
+- Bundled Vazirmatn and Fira Sans fonts
+
+</td>
+</tr>
+</table>
+
+## 📱 Android app
+
+1. In the web interface, open **Settings → Devices** and scan the QR code with the app.
+2. The phone gets its own revocable key. Your password is never stored on it.
+3. The admin uploads the APK on the admin page, or fetches the latest GitHub release with one button. Phones install and update it from the server's `/app` page, with no internet needed.
+
+The API is documented in [docs/api.md](./docs/api.md).
+
+## 📦 Install
+
+On a fresh **Ubuntu Server 24.04** (Debian 12 works too):
 
 ```bash
 git clone https://github.com/Amirabbasjadidi/Simple-Cloud.git
@@ -48,16 +108,22 @@ cd Simple-Cloud
 sudo ./install.sh --domain cloud.local --backup-timer
 ```
 
-The full guide (DNS record on a MikroTik router, the first admin password, backup, restore and
-upgrading) is in [How to install.md](./How%20to%20install.md).
+Then open `http://cloud.local` and sign in as the admin.
 
-## Managing users
-In the web interface: **Admin** (visible to admins). From the server's shell: see
-[User management cli.md](./User%20management%20cli.md).
+**Upgrading** uses the same script:
 
-## Configuration
-Settings are read from `/etc/simplecloud.env` (created by the installer), and environment
-variables override them. The most useful ones:
+```bash
+cd Simple-Cloud && git pull && sudo ./install.sh
+```
+
+📖 The full guide covers the DNS record on a MikroTik router, the first admin password, backups, restore, moving from an old install and every installer option. It's in **[How to install.md](./How%20to%20install.md)**.
+
+## ⚙️ Configuration
+
+Settings are read from `/etc/simplecloud.env`, which the installer creates. Environment variables override them. After a change, run `sudo systemctl restart simplecloud`.
+
+<details>
+<summary><b>All settings</b></summary>
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -80,22 +146,46 @@ variables override them. The most useful ones:
 | `COOKIE_SECURE` | 0 | Keep 0 on plain HTTP. Set 1 only if the site is served over HTTPS. |
 | `PROXY_COUNT` | 1 (installer) | Number of reverse proxies in front of the app. |
 
-After changing the file: `sudo systemctl restart simplecloud`.
+</details>
 
-## Development
+## 💾 Backups
+
+- **Nightly database backup** with `--backup-timer`. It can write to another disk or a NAS with `--backup-dir`.
+- A **"Back up now"** button on the admin dashboard.
+- A **manual full backup** that includes all uploads. See [How to install.md](./How%20to%20install.md).
+
+## 🛠 Development
+
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
 SECRET_KEY=dev DATABASE=dev-data/database.db UPLOAD_FOLDER=dev-data/uploads flask --app app run
 pytest
 ```
-Translations: English strings are the keys; Persian lives in `simplecloud/translations/fa.json`.
-A test fails if a string in the templates or scripts has no Persian translation.
 
-## License
-GNU General Public License v3.0 (GPLv3), see [LICENSE](./LICENSE). Bundled third-party files:
-Vazirmatn and Fira Sans (SIL Open Font License 1.1, `static/fonts/*/OFL.txt`), qrcode-generator
-(MIT, `static/vendor/qrcode-generator.LICENSE`).
+**Translations:** the English strings are the keys, and Persian lives in `simplecloud/translations/fa.json`. A test fails if a string in the templates or scripts has no Persian translation.
 
-## Contact
-Open a GitHub issue, or see [amirabbasjadidi.ir](https://amirabbasjadidi.ir/).
+<details>
+<summary><b>Project layout</b></summary>
+
+| Path | What's there |
+|---|---|
+| `simplecloud/` | The Flask app: blueprints for files, shares, uploads, admin, devices… |
+| `templates/`, `static/` | Pages, styles and scripts (no build step) |
+| `tests/` | pytest suite |
+| `install.sh`, `deploy/` | Installer, Nginx config |
+| `docs/api.md` | API for the Android app |
+
+</details>
+
+## 📄 License
+
+[GNU GPL v3.0](./LICENSE).
+
+Bundled third-party files:
+- Vazirmatn and Fira Sans (SIL OFL 1.1, `static/fonts/*/OFL.txt`)
+- qrcode-generator (MIT, `static/vendor/qrcode-generator.LICENSE`)
+
+## 💬 Contact
+
+Open a [GitHub issue](https://github.com/Amirabbasjadidi/Simple-Cloud/issues) or visit [amirabbasjadidi.ir](https://amirabbasjadidi.ir/).
