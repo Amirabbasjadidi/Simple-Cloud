@@ -8,3 +8,4 @@ urllib3==2.8.0
 certifi==2026.10.23
 gunicorn==27.0.1
 pillow==13.0.0
+mfusepy==3.2.0; sys_platform == "linux"  # network drive (FUSE)

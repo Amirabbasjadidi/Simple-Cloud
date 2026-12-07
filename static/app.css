@@ -608,6 +608,7 @@ tbody th { font-weight: 600; }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: var(--space-2) var(--space-4); margin: 0 0 var(--space-3); font-size: var(--text-sm); }
 .kv dt { color: var(--fg-muted); }
 .kv dd { margin: 0; overflow-wrap: anywhere; }
+.kv dd.drive-address { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .apk-info-form { margin-block-start: var(--space-5); }
 #apk-progress { margin-block-start: var(--space-3); }
 .apk-github { margin-block-start: var(--space-3); }

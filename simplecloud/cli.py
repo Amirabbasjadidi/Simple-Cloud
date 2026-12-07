@@ -7,7 +7,7 @@ from flask import current_app
 from flask.cli import with_appcontext
 
 from . import migrate as migrations
-from . import users
+from . import drive, users
 from .db import LATEST_VERSION, get_db, schema_version
 from .events import log_event
 
@@ -105,6 +105,7 @@ def change_username(old_username, new_username):
         raise click.ClickException(f"Username {new_username!r} already exists.")
     db.execute("UPDATE users SET username = ? WHERE id = ?", (new_username, user["id"]))
     db.commit()
+    drive.sync()  # the share and Windows sign-in name follow the username
     log_event("cli_changeusername", old=old_username, new=new_username)
     click.echo(f"Username changed from {old_username} to {new_username}.")
 
@@ -143,6 +144,7 @@ def delete_user(username, files_action, target, yes):
         users.delete_user(db, user, files_action, target_row)
     except users.UserError as e:
         raise click.ClickException(str(e))
+    drive.sync()
     log_event("cli_deleteuser", user=username, files=files_action, count=count)
     click.echo(summary + ": done.")
 

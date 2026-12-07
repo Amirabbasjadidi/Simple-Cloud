@@ -308,5 +308,28 @@ const SC = (() => {
     document.querySelectorAll("[data-qr]").forEach((box) => box.replaceChildren(qrImage(box.dataset.qr, 220, box.dataset.qrAlt || "")));
   });
 
-  return { api, toast, confirm: confirmDialog, prompt: promptDialog, openDialog, formatBytes, formatDate, el, icon, t, num, lang, csrf, refreshUsage, pdfFrame, openPdf, qrImage };
+  /* navigator.clipboard exists only on HTTPS (and localhost); on a plain-HTTP LAN install the
+     legacy execCommand copy still works. Last resort: show the text to copy by hand. */
+  function legacyCopy(text) {
+    const ta = el("textarea", { readonly: true, class: "sr-only" });
+    ta.value = text;
+    document.body.append(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (_) { /* unsupported */ }
+    ta.remove();
+    return ok;
+  }
+
+  async function copy(text, { done, title, label }) {
+    let ok = false;
+    if (navigator.clipboard && window.isSecureContext) {
+      try { await navigator.clipboard.writeText(text); ok = true; } catch (_) { /* denied */ }
+    }
+    if (!ok) ok = legacyCopy(text);
+    if (ok) toast(done, "success", 2500);
+    else await promptDialog({ title, label, value: text, confirmText: t("Done") });
+  }
+
+  return { api, toast, confirm: confirmDialog, prompt: promptDialog, openDialog, formatBytes, formatDate, el, icon, t, num, lang, csrf, refreshUsage, pdfFrame, openPdf, qrImage, copy };
 })();

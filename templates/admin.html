@@ -29,13 +29,14 @@
 <section class="card" aria-labelledby="users-title">
     <h2 id="users-title">{{ _("All users") }}</h2>
     <div class="table-wrap">
-        <table class="table-cards">
+        <table class="table-cards"{% if config.DRIVE_SOCKET %} data-drive="1"{% endif %}>
             <thead>
             <tr><th scope="col">{{ _("User") }}</th><th scope="col">{{ _("Role") }}</th><th scope="col">{{ _("Status") }}</th>
                 <th scope="col">{{ _("Usage") }}</th><th scope="col">{{ _("Quota (MB)") }}</th>
-                <th scope="col">{{ _("URL download limit") }}</th><th scope="col"><span class="sr-only">{{ _("Actions") }}</span></th></tr>
+                <th scope="col">{{ _("URL download limit") }}</th>
+                {% if config.DRIVE_SOCKET %}<th scope="col">{{ _("Network drive") }}</th>{% endif %}<th scope="col"><span class="sr-only">{{ _("Actions") }}</span></th></tr>
             </thead>
-            <tbody id="users-body"><tr><td colspan="7" class="muted">{{ _("Loading…") }}</td></tr></tbody>
+            <tbody id="users-body"><tr><td colspan="8" class="muted">{{ _("Loading…") }}</td></tr></tbody>
         </table>
     </div>
 </section>
@@ -56,6 +57,21 @@
         <div><button type="submit" class="btn btn-primary">{{ _("Save") }}</button></div>
     </form>
     <p id="fetch-limit-hint" class="hint">{{ _("Empty = no limit (for size, only each user's free space counts). Users ticked “No limit” in the list above are exempt from both limits.") }}</p>
+</section>
+
+<section class="card" aria-labelledby="drive-admin-title">
+    <h2 id="drive-admin-title">{{ _("Network drive") }}</h2>
+    {% if config.DRIVE_SOCKET %}
+    <p class="hint">{{ _("Users map their space as a Windows network drive, signing in with a drive password they set on their Settings page.") }}</p>
+    <fieldset id="drive-default">
+        <legend>{{ _("Who gets the network drive") }}</legend>
+        <label class="check"><input type="radio" name="drive-default" value="all"> {{ _("Everyone, unless I turn it off for them") }}</label>
+        <label class="check"><input type="radio" name="drive-default" value="manual"> {{ _("Only users I turn it on for") }}</label>
+    </fieldset>
+    <p class="hint">{{ _("Turn it on or off for one user in the “Network drive” column above; that choice wins over this default.") }}</p>
+    {% else %}
+    <p class="hint">{{ _("Not installed. To let users map their space as a Windows network drive, run the installer again with --network-drive.") }}</p>
+    {% endif %}
 </section>
 
 <section class="card" aria-labelledby="android-title">

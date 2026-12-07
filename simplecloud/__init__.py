@@ -36,7 +36,7 @@ def create_app(overrides=None):
 
     os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
 
-    from . import admin, apps, auth, cli, db, devices, files, i18n, jobs, shares, thumbs, trash, upload_links, uploads, zips
+    from . import admin, apps, auth, cli, db, devices, drive, files, i18n, jobs, shares, thumbs, trash, upload_links, uploads, zips
     schema_ok = {"value": db.init_db(app)}
 
     @app.before_request
@@ -72,6 +72,7 @@ def create_app(overrides=None):
     app.register_blueprint(upload_links.bp)
     app.register_blueprint(devices.bp)
     app.register_blueprint(apps.bp)
+    app.register_blueprint(drive.bp)
     i18n.init_app(app)
 
     from markupsafe import Markup, escape

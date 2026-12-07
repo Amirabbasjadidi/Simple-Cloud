@@ -242,3 +242,6 @@ the APK's absolute URL, install steps). Settings → Devices → Add device link
 - Tests showing every flow: `tests/test_devices.py` (pairing, token scope), `tests/test_uploads.py`,
   `tests/test_trash.py`, `tests/test_shares.py`, `tests/test_upload_links.py`.
 - Every action an app takes is in the admin activity log under the user's name, like the web.
+- Files can also change through the optional Windows network drive (Samba), not only through the
+  web and apps: refresh lists as usual; a file saved there keeps its id when overwritten in place.
+  The drive's own endpoints (`/api/drive`, `/api/drive/password`) are web-only and refuse device tokens.
