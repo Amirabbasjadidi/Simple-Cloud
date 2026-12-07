@@ -1,3 +1,4 @@
+import time
 import errno
 import os
 import sqlite3
@@ -81,6 +82,9 @@ def test_listing_and_reading_match_the_web(setup):
     alice.delete(f"/api/files/{gone}")
     assert sorted(fs.readdir(home, None)[2:]) == ["a.txt", "عکس‌ها"]  # trashed file hidden
     assert fs.getattr(home + "/a.txt")["st_size"] == 5
+    # dates are seconds (not nanoseconds: Windows showed 1970)
+    assert not getattr(fs, "use_ns", False)
+    assert abs(fs.getattr(home + "/عکس‌ها")["st_mtime"] - time.time()) < 3600
     assert read_file(fs, home + "/a.txt") == b"hello"
     assert fs.readdir(home + "/عکس‌ها", None) == [".", ".."]
     assert errno_of(fs.getattr, home + "/nope") == errno.ENOENT

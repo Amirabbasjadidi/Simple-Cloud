@@ -61,7 +61,7 @@ class Pending:
 
 
 class DriveFS:
-    use_ns = True  # mfusepy: utimens gets nanoseconds (ignored anyway)
+    # Times are in seconds: no `use_ns` (with it mfusepy reads st_mtime as nanoseconds -> 1970 in Windows).
 
     def __init__(self, app):
         self.app = app
