@@ -23,6 +23,16 @@
     upload_link_revoke: "Upload link revoked", upload_link_password_failed: "Upload link: wrong password",
     admin_create_user: "Admin: user created", admin_update_user: "Admin: user changed", admin_delete_user: "Admin: user deleted",
     admin_update_settings: "Admin: settings changed", admin_backup_start: "Admin: backup started",
+    admin_app_upload: "Admin: Android app uploaded", admin_app_update: "Admin: Android app details changed",
+    cli_adduser: "Server: user created", cli_deleteuser: "Server: user deleted", cli_setadmin: "Server: admin role changed",
+    cli_changepassword: "Server: password changed", cli_changeusername: "Server: username changed", cli_backup: "Server: backup",
+    cli_disable2fa: "Server: two-factor turned off",
+    device_pairing_start: "Device pairing started", device_pair: "Device added", device_pair_failed: "Device pairing failed",
+    device_revoke: "Device signed out", device_signout: "Device signed itself out",
+    drive_password_set: "Network drive: password set", drive_password_failed: "Network drive: wrong password",
+    drive_upload: "Network drive: uploaded", drive_update: "Network drive: file saved", drive_file_update: "Network drive: renamed or moved",
+    drive_delete: "Network drive: moved to trash", drive_folder_create: "Network drive: folder created",
+    drive_folder_update: "Network drive: folder renamed or moved", drive_folder_delete: "Network drive: folder deleted",
   };
   const label = (e) => (LABELS[e] ? T(LABELS[e]) : e);
   let next = null;

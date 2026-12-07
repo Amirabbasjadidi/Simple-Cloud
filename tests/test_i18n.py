@@ -120,3 +120,13 @@ def test_theme_toggle_names_the_action(app):
     assert f'data-label-dark="{FA["Dark mode"]}"' in button and f'data-label-light="{FA["Light mode"]}"' in button
     assert '<span class="theme-dark">' in button and '<span class="theme-light">' in button
     assert FA["Dark mode"] == "حالت تاریک" and FA["Light mode"] == "حالت روشن"
+
+
+def test_every_logged_event_has_a_translated_activity_label():
+    src = "".join(open(p, encoding="utf-8").read() for p in glob.glob(os.path.join(ROOT, "simplecloud", "*.py")))
+    events = set(re.findall(r'log_event\(\s*"(\w+)"', src))
+    js = open(os.path.join(ROOT, "static", "activity.js"), encoding="utf-8").read()
+    labels = dict(re.findall(r'(\w+): "([^"]+)"', js[js.index("const LABELS"):js.index("};", js.index("const LABELS"))]))
+    assert len(events) > 40
+    assert sorted(events - labels.keys()) == []
+    assert sorted(v for v in labels.values() if v not in FA) == []
