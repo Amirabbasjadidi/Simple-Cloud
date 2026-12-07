@@ -39,6 +39,8 @@ def add_user(app, username, password="pw-" + "x" * 8, **cols):
     conn = sqlite3.connect(app.config["DATABASE"])
     cur = conn.execute("INSERT INTO users (username, password) VALUES (?, ?)",
                        (username, generate_password_hash(password)))
+    for col, value in cols.items():  # test-only, column names come from the test code
+        conn.execute(f"UPDATE users SET {col} = ? WHERE id = ?", (value, cur.lastrowid))
     conn.commit()
     conn.close()
     return cur.lastrowid

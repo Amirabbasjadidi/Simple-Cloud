@@ -9,6 +9,7 @@ from flask_login import current_user, login_required
 from . import apps, drive, drive_helper, quota, system, users
 from .db import get_db, get_setting, set_setting
 from .events import log_event
+from .files import STREAM_HOURS_MAX, stream_hours
 
 bp = Blueprint("admin", __name__)
 
@@ -209,7 +210,8 @@ def get_settings():
     minutes = get_setting(db, "fetch_timeout_minutes")
     minutes = int(minutes) if minutes else int(current_app.config["FETCH_TOTAL_TIMEOUT"] // 60)
     return jsonify(fetch_limit_mb=limit // (1024 * 1024) or None, fetch_timeout_minutes=minutes or None,
-                   drive_available=drive.available(), drive_default=get_setting(db, "drive_default", "manual"))
+                   drive_available=drive.available(), drive_default=get_setting(db, "drive_default", "manual"),
+                   stream_hours=stream_hours(db))
 
 
 @bp.route("/api/admin/settings", methods=["PATCH"])
@@ -231,6 +233,11 @@ def update_settings():
         if data["drive_default"] not in ("all", "manual"):
             return jsonify(success=False, error="Invalid network drive setting."), 400
         set_setting(db, "drive_default", data["drive_default"])
+    if "stream_hours" in data:
+        hours = _whole(data["stream_hours"])
+        if not hours or hours > STREAM_HOURS_MAX:
+            return jsonify(success=False, error="The link must last a whole number of hours, from 1 to 720."), 400
+        set_setting(db, "stream_hours", hours)
     db.commit()
     if "drive_default" in data:
         drive.sync()

@@ -6,7 +6,7 @@ from flask_login import current_user, login_required
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from . import quota, storage
-from .db import get_db
+from .db import get_db, get_setting
 from .events import log_event
 
 bp = Blueprint("files", __name__)
@@ -192,7 +192,13 @@ def thumb_state(r):
 # Played by other apps (VLC, MX Player...), which handle any container, track or subtitle themselves.
 MEDIA_EXTENSIONS = {"mkv", "mp4", "m4v", "webm", "avi", "mov", "wmv", "flv", "mpg", "mpeg", "ts", "m2ts", "3gp",
                     "mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma"}
-STREAM_HOURS = 12  # long enough to pause a film and come back
+STREAM_HOURS = 12  # default; long enough to pause a film and come back
+STREAM_HOURS_MAX = 720  # 30 days
+
+
+def stream_hours(db):
+    """How long a play-in-another-app link works; the admin sets it on the admin page."""
+    return int(get_setting(db, "stream_hours", STREAM_HOURS))
 
 
 def streamable(r):
@@ -480,22 +486,25 @@ def download(file_id):
 @bp.route("/api/files/<int:file_id>/stream", methods=["POST"])
 @login_required
 def stream_link(file_id):
-    """A link another app can play without signing in: it works for STREAM_HOURS, and stops at once
+    """A link another app can play without signing in: it works for stream_hours(), and stops at once
     if the file is deleted or the user's password changes, or the account is disabled."""
     row = _owned_file_or_404(file_id)
     if not streamable(row):
         return jsonify(success=False, error="Only video and audio files can be played in another app."), 400
-    version = get_db().execute("SELECT session_version FROM users WHERE id = ?", (current_user.id,)).fetchone()[0]
+    db = get_db()
+    version = db.execute("SELECT session_version FROM users WHERE id = ?", (current_user.id,)).fetchone()[0]
     token = _stream_signer().dumps({"f": row["id"], "u": current_user.id, "v": version})
+    hours = stream_hours(db)
     log_event("stream_link", user=current_user.username, file_id=row["id"], name=row["name"])
     return jsonify(success=True, url=url_for("files.stream", token=token, name=row["name"], _external=True),
-                   expires_at=time.time() + STREAM_HOURS * 3600)
+                   expires_at=time.time() + hours * 3600, valid_hours=hours)
 
 
 @bp.route("/stream/<token>/<path:name>")  # GET and HEAD; the name is only for the player's title
 def stream(token, name):
     try:
-        data = _stream_signer().loads(token, max_age=STREAM_HOURS * 3600)
+        # read the setting now, so shortening it also cuts links already handed out
+        data = _stream_signer().loads(token, max_age=stream_hours(get_db()) * 3600)
     except BadSignature:  # also expired
         abort(404)
     row = get_db().execute(

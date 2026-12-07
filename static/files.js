@@ -223,6 +223,8 @@
     $("play-other").href = intent(null);
     $("play-android").hidden = !onAndroid;
     $("play-desktop-hint").hidden = onAndroid;
+    $("play-expiry").textContent = T("Anyone with the link can play this file for {n} hours. Changing your password stops it.",
+      { n: SC.num(r.valid_hours) });
     $("play-copy").onclick = () => SC.copy(r.url, { done: T("Link copied."), title: T("Play in another app"), label: T("Copy this link") });
     SC.openDialog(playDlg);
   }
