@@ -59,6 +59,19 @@
     <p id="fetch-limit-hint" class="hint">{{ _("Empty = no limit (for size, only each user's free space counts). Users ticked “No limit” in the list above are exempt from both limits.") }}</p>
 </section>
 
+<section class="card" aria-labelledby="stream-admin-title">
+    <h2 id="stream-admin-title">{{ _("Play in another app") }}</h2>
+    <form id="stream-form" class="form form-inline" novalidate>
+        <div class="field">
+            <label for="stream-hours">{{ _("Link lifetime (hours)") }}</label>
+            <input id="stream-hours" type="number" min="1" max="720" step="1" inputmode="numeric" required
+                   aria-describedby="stream-hours-hint">
+        </div>
+        <div><button type="submit" class="btn btn-primary">{{ _("Save") }}</button></div>
+    </form>
+    <p id="stream-hours-hint" class="hint">{{ _("How long a link for VLC, MX Player or another app keeps working: 1 to 720 hours (30 days). Shortening it also cuts links already handed out.") }}</p>
+</section>
+
 <section class="card" aria-labelledby="drive-admin-title">
     <h2 id="drive-admin-title">{{ _("Network drive") }}</h2>
     {% if config.DRIVE_SOCKET %}

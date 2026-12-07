@@ -133,7 +133,7 @@ Every folder of the user, flat: `{"folders": [folder, …]}`. Build paths from `
 | To trash | `DELETE /api/files/<id>` | Moves to the trash (restorable for 30 days). |
 | Several to trash | `POST /api/items/delete` `{"files": [1,2], "folders": [3]}` | Folders are removed; their files go to the trash. `{"deleted_files": n}`. |
 | ZIP | `GET /files/zip?files=1,2&folders=3` | Streamed ZIP, no `Range`/resume, no `Content-Length`. |
-| Stream link | `POST /api/files/<id>/stream` | Video/audio only (`streamable`), else `400`. Returns `{"success": true, "url": "http://cloud.lan/stream/<token>/<name>", "expires_at": 1796...}`. See below. |
+| Stream link | `POST /api/files/<id>/stream` | Video/audio only (`streamable`), else `400`. Returns `{"success": true, "url": "http://cloud.lan/stream/<token>/<name>", "expires_at": 1796..., "valid_hours": 12}`. See below. |
 | New folder | `POST /api/folders` `{"name": "Camera", "parent_id": null}` | `409` if it exists. Returns `{"folder": {…}}`. |
 | Rename / move folder | `PATCH /api/folders/<id>` `{"name": "…", "parent_id": 2}` | |
 | Delete folder | `DELETE /api/folders/<id>` | Its files go to the trash. |
@@ -144,7 +144,9 @@ Every folder of the user, flat: `{"folders": [folder, …]}`. Build paths from `
 be handed to another app: on Android an `ACTION_VIEW` intent with the URL and type `video/*` (or
 `audio/*`), which shows the user's players (VLC, MX Player…); those handle every container, audio
 track and subtitle themselves. It supports `Range` (seeking) and `HEAD`, ends with the file name
-(players show it as the title), and works for 12 hours. It stops early (`404`) when the file is
+(players show it as the title), and works for `valid_hours` (the admin sets it on the admin page,
+1–720, default 12; `expires_at` is the same moment as a Unix time). Shortening the setting also cuts
+links already handed out. It stops early (`404`) when the file is
 deleted, the user's password changes, or the account is disabled. Ask for a fresh one each time
 the user taps play; don't store it.
 

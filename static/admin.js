@@ -109,6 +109,26 @@
     }
   });
 
+  /* ---------- play-in-another-app link lifetime ---------- */
+  const streamForm = document.getElementById("stream-form");
+  const streamHours = document.getElementById("stream-hours");
+  api("/api/admin/settings").then((s) => { streamHours.value = s.stream_hours; })
+    .catch((e) => toast(e.message, "error"));
+  streamForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = streamForm.querySelector("button");
+    btn.disabled = true;
+    try {
+      await api("/api/admin/settings", { method: "PATCH", json: { stream_hours: streamHours.value } });
+      toast(T("Settings saved."), "success");
+    } catch (err) {
+      toast(err.message, "error");
+      streamHours.focus();
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   /* ---------- network drive default ---------- */
   const driveDefault = document.getElementById("drive-default");
   if (driveDefault) {

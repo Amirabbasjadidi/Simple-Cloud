@@ -1,6 +1,6 @@
 import time
 
-from conftest import upload
+from conftest import add_user, login, upload
 from test_devices import bearer, pair
 
 MOVIE = bytes(range(256)) * 40  # 10 KB
@@ -58,3 +58,25 @@ def test_only_media_and_apps_can_ask(app, two_users):
     token, _ = pair(app, alice)
     r = app.test_client().post(f"/api/files/{song}/stream", headers=bearer(token))  # the Android app
     assert r.status_code == 200 and app.test_client().get(path_of(r.json["url"])).data == MOVIE
+
+
+def test_admin_sets_how_long_links_last(app, two_users, monkeypatch):
+    alice, _ = two_users
+    add_user(app, "boss", is_admin=1)
+    boss = app.test_client()
+    login(app, boss, "boss")
+    assert boss.get("/api/admin/settings").json["stream_hours"] == 12  # default
+    for bad in (0, -1, 721, "x", None):
+        assert boss.patch("/api/admin/settings", json={"stream_hours": bad}).status_code == 400
+    assert alice.patch("/api/admin/settings", json={"stream_hours": 5}).status_code == 403
+    assert boss.patch("/api/admin/settings", json={"stream_hours": 3}).json["success"]
+    fid = upload(alice, "a.mp4", MOVIE).json["id"]
+    r = link(alice, fid).json
+    assert r["valid_hours"] == 3 and abs(r["expires_at"] - time.time() - 3 * 3600) < 60
+    url = path_of(r["url"])
+    real = time.time
+    monkeypatch.setattr(time, "time", lambda: real() + 2 * 3600)  # two hours later
+    player = app.test_client()
+    assert player.get(url).status_code == 200
+    assert boss.patch("/api/admin/settings", json={"stream_hours": 1}).json["success"]
+    assert player.get(url).status_code == 404  # shortening it cuts links already handed out
