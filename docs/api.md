@@ -104,7 +104,7 @@ Query: `folder=<id>|root` (default root), or `q=<text>` to search all folders by
    "preview_kind": "image",
    "download_url": "/files/18/download", "preview_url": "/files/18/preview",
    "thumb": null, "thumb_url": "/files/18/thumb",
-   "uploaded_by": null, "via_link": false}]}
+   "uploaded_by": null, "via_link": false, "streamable": false}]}
 ```
 - `folder` is `null` at the root; unknown folder → `404`.
 - `preview_kind`: `image | video | audio | pdf | text | null` (null = download only).
@@ -113,6 +113,7 @@ Query: `folder=<id>|root` (default root), or `q=<text>` to search all folders by
   ≤ 320 px), `missing` (not made yet; audio covers are read on the first GET; an image: use
   `preview_url` meanwhile, downscaled); `null` for other kinds.
 - `uploaded_by` / `via_link`: the file came through an upload link (and who, if they were signed in).
+- `streamable`: video or audio (by type or extension, MKV included) — offer "Play in another app", see §3.
 
 ### `GET /api/folders`
 Every folder of the user, flat: `{"folders": [folder, …]}`. Build paths from `parent_id`.
@@ -132,9 +133,20 @@ Every folder of the user, flat: `{"folders": [folder, …]}`. Build paths from `
 | To trash | `DELETE /api/files/<id>` | Moves to the trash (restorable for 30 days). |
 | Several to trash | `POST /api/items/delete` `{"files": [1,2], "folders": [3]}` | Folders are removed; their files go to the trash. `{"deleted_files": n}`. |
 | ZIP | `GET /files/zip?files=1,2&folders=3` | Streamed ZIP, no `Range`/resume, no `Content-Length`. |
+| Stream link | `POST /api/files/<id>/stream` | Video/audio only (`streamable`), else `400`. Returns `{"success": true, "url": "http://cloud.lan/stream/<token>/<name>", "expires_at": 1796...}`. See below. |
 | New folder | `POST /api/folders` `{"name": "Camera", "parent_id": null}` | `409` if it exists. Returns `{"folder": {…}}`. |
 | Rename / move folder | `PATCH /api/folders/<id>` `{"name": "…", "parent_id": 2}` | |
 | Delete folder | `DELETE /api/folders/<id>` | Its files go to the trash. |
+
+### Playing in another app (VLC, MX Player…)
+
+`url` from `POST /api/files/<id>/stream` plays **without any sign-in** (no token, no cookie), so it can
+be handed to another app: on Android an `ACTION_VIEW` intent with the URL and type `video/*` (or
+`audio/*`), which shows the user's players (VLC, MX Player…); those handle every container, audio
+track and subtitle themselves. It supports `Range` (seeking) and `HEAD`, ends with the file name
+(players show it as the title), and works for 12 hours. It stops early (`404`) when the file is
+deleted, the user's password changes, or the account is disabled. Ask for a fresh one each time
+the user taps play; don't store it.
 
 ## 4. Uploading (chunked, resumable)
 

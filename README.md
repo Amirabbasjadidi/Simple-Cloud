@@ -36,6 +36,7 @@ Files, sharing, an Android app and an admin panel, with one installer script and
 ### 📁 Files
 - Folders, search across all folders, sorting, grid and list views
 - Previews for images, video, audio, PDF and text
+- **Play in VLC / MX Player:** any video (MKV included) streams to the player of your choice, with seeking
 - Thumbnails for images, PDFs, videos and music covers
 - Rename, move, and multi-select to download as ZIP or delete
 - **Trash:** restore within 30 days (`TRASH_DAYS`)
