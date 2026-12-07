@@ -7,6 +7,7 @@ import pytest
 
 from conftest import add_user, login, upload
 from simplecloud import drive, drive_helper
+from simplecloud import drive_fs
 from simplecloud.drive_fs import DriveFS
 
 if not hasattr(os, "pread"):  # Windows dev machines; the drive itself only runs on Linux
@@ -161,6 +162,46 @@ def test_office_save_pattern(setup):
     assert alice.get("/api/trash").json["files"] == []
 
 
+@pytest.mark.parametrize("park_original", [True, False])
+def test_word_saves_while_the_document_is_open(setup, park_original, monkeypatch):
+    """Word keeps the document open (read/write) and its ~$ lock file while saving through an
+    8-hex-digit .tmp file: either parking the original as ~WRL….tmp first, or renaming straight over it."""
+    fs, alice, home = setup
+    if os.name == "nt":  # Linux deletes a file that is still open; Windows (tests only) refuses
+        real = drive_fs.storage.remove_quietly
+
+        def remove(path):
+            try:
+                real(path)
+            except PermissionError:
+                pass
+        monkeypatch.setattr(drive_fs.storage, "remove_quietly", remove)
+    fid = upload(alice, "doc.docx", b"v1").json["id"]
+    doc = fs.open(home + "/doc.docx", os.O_RDWR)
+    assert fs.read(home + "/doc.docx", 100, 0, doc) == b"v1"
+    lock = fs.create(home + "/~$doc.docx", 0o644)
+    fs.write(home + "/~$doc.docx", b"owner", 0, lock)
+    write_file(fs, home + "/E460C5EE.tmp", b"v2")
+    if park_original:
+        fs.rename(home + "/doc.docx", home + "/~WRL0001.tmp")
+        fs.rename(home + "/E460C5EE.tmp", home + "/doc.docx")
+        fs.unlink(home + "/~WRL0001.tmp")
+    else:
+        fs.rename(home + "/E460C5EE.tmp", home + "/doc.docx")
+    assert read_file(fs, home + "/doc.docx") == b"v2"
+    assert fs.read(home + "/doc.docx", 100, 0, doc) == b"v1"  # Word's old handle still sees the old file
+    fs.release(home + "/doc.docx", doc)
+    fs.release(home + "/~$doc.docx", lock)
+    fs.unlink(home + "/~$doc.docx")
+    files = web_files(alice)
+    assert list(files) == ["doc.docx"] and files["doc.docx"]["id"] != fid
+    assert alice.get(files["doc.docx"]["download_url"]).data == b"v2"
+    assert sorted(fs.readdir(home, None)[2:]) == ["doc.docx"]
+    # parked as ~WRL….tmp, the old version goes for good; replaced by a plain rename, it goes to the trash
+    trash = [f["name"] for f in alice.get("/api/trash").json["files"]]
+    assert trash == ([] if park_original else ["doc.docx"])
+
+
 def test_rename_over_an_existing_file_trashes_it(setup):
     fs, alice, home = setup
     upload(alice, "a.txt", b"a")
@@ -299,6 +340,8 @@ def test_helper_sync_writes_samba_config(app, tmp_path, monkeypatch):
     assert "[amir]\n   path = /srv/drive/%d\n   valid users = scd%d\n" % (ok, ok) in conf
     assert f"[drive{odd}]" in conf and "x]" not in conf and conf.count("[global]") == 1
     assert "force user = simplecloud" in conf
+    # web changes must show in Windows: no cached folder listings or file contents
+    assert "smb3 directory leases = no" in conf and "   oplocks = no" in conf
     # amir signs in as "amir"; the odd name signs in as scd<id> and never reaches the map either
     assert (tmp_path / "drive.map").read_text().splitlines()[1:] == [f"scd{ok} = amir"]
     assert ("smbpasswd", "-d", f"scd{off}") in calls  # turned off: disabled, password kept
