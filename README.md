@@ -39,6 +39,7 @@ Files, sharing, an Android app and an admin panel, with one installer script and
 - Thumbnails for images, PDFs, videos and music covers
 - Rename, move, and multi-select to download as ZIP or delete
 - **Trash:** restore within 30 days (`TRASH_DAYS`)
+- **Windows network drive** (optional): map your space as `\\cloud.lan\username`, with its own password
 
 </td>
 <td width="50%" valign="top">

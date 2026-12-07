@@ -8,7 +8,7 @@ import os
 import shutil
 import sqlite3
 
-from .db import LATEST_VERSION, V3_TABLES, V4_TABLES, V5_STEPS, V6_STEPS, V7_STEPS, V8_STEPS, connect, ensure_admin, schema_version, table_exists
+from .db import LATEST_VERSION, V3_TABLES, V4_TABLES, V5_STEPS, V6_STEPS, V7_STEPS, V8_STEPS, V9_STEPS, connect, ensure_admin, schema_version, table_exists
 from .storage import abs_path, guess_mime, new_stored_name
 
 
@@ -317,7 +317,21 @@ def migrate_v8(conn, cfg, dry_run, echo):
     echo("v8: finished uploads are remembered, so a lost final reply never causes a duplicate")
 
 
-MIGRATIONS = {2: migrate_v2, 3: migrate_v3, 4: migrate_v4, 5: migrate_v5, 6: migrate_v6, 7: migrate_v7, 8: migrate_v8}
+def migrate_v9(conn, cfg, dry_run, echo):
+    if dry_run:
+        echo("v9 DB changes:")
+        echo("  - users.drive_enabled, users.drive_password_at (network drive)")
+        return
+    conn.execute("BEGIN IMMEDIATE")
+    for stmt in V9_STEPS:
+        conn.execute(stmt)
+    conn.execute("PRAGMA user_version = 9")
+    conn.execute("COMMIT")
+    echo("v9: network drive settings")
+
+
+MIGRATIONS = {2: migrate_v2, 3: migrate_v3, 4: migrate_v4, 5: migrate_v5, 6: migrate_v6, 7: migrate_v7, 8: migrate_v8,
+              9: migrate_v9}
 
 
 def run(cfg, dry_run=False, echo=print, logger=None):

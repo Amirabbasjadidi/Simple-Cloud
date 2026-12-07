@@ -6,7 +6,7 @@ import secrets
 from flask import Blueprint, abort, current_app, jsonify, render_template, request
 from flask_login import current_user, login_required
 
-from . import apps, quota, system, users
+from . import apps, drive, drive_helper, quota, system, users
 from .db import get_db, get_setting, set_setting
 from .events import log_event
 
@@ -68,16 +68,21 @@ def admin_page():
 @bp.route("/api/admin/users")
 @admin_required
 def list_users():
-    rows = get_db().execute(
+    db = get_db()
+    rows = db.execute(
         "SELECT u.*, COUNT(f.id) AS file_count, COALESCE(SUM(f.size), 0) AS used_bytes "
         "FROM users u LEFT JOIN files f ON f.user_id = u.id GROUP BY u.id ORDER BY u.username COLLATE NOCASE"
     ).fetchall()
+    drive_on = bool(drive_helper.default_on(db))
     return jsonify(users=[{
         "id": r["id"], "username": r["username"], "is_admin": bool(r["is_admin"]),
         "disabled": bool(r["disabled"]), "quota_bytes": r["quota_bytes"], "used_bytes": r["used_bytes"],
         "file_count": r["file_count"], "totp_enabled": bool(r["totp_secret"]),
         "must_change_password": bool(r["must_change_password"]), "is_self": r["id"] == current_user.id,
         "fetch_unlimited": bool(r["fetch_unlimited"]),
+        # Network drive: on for this user (their own setting, or the admin's default when they have none).
+        "drive_enabled": bool(r["drive_enabled"]) if r["drive_enabled"] is not None else drive_on,
+        "drive_password_set": r["drive_password_at"] is not None,
     } for r in rows])
 
 
@@ -126,6 +131,8 @@ def update_user(user_id):
             db.execute("UPDATE users SET quota_bytes = ? WHERE id = ?", (_quota(data), user_id))
         if "fetch_unlimited" in data:
             db.execute("UPDATE users SET fetch_unlimited = ? WHERE id = ?", (int(bool(data["fetch_unlimited"])), user_id))
+        if "drive_enabled" in data:
+            db.execute("UPDATE users SET drive_enabled = ? WHERE id = ?", (int(bool(data["drive_enabled"])), user_id))
         if data.get("reset_2fa"):
             db.execute("UPDATE users SET totp_secret = NULL, totp_pending_secret = NULL WHERE id = ?", (user_id,))
         db.commit()
@@ -136,6 +143,8 @@ def update_user(user_id):
     except users.UserError as e:
         db.rollback()
         return jsonify(success=False, error=str(e)), 400
+    if "disabled" in data or "drive_enabled" in data:
+        drive.sync()
     changes = sorted(k for k in data if k != "reset_password") + (["reset_password"] if data.get("reset_password") else [])
     log_event("admin_update_user", admin=current_user.username, user=user["username"], changes=",".join(changes))
     return jsonify(result)
@@ -170,6 +179,7 @@ def delete_user(user_id):
         count = users.delete_user(db, user, action, target, new_user)
     except users.UserError as e:
         return jsonify(success=False, error=str(e)), 400
+    drive.sync()
     result = {"success": True}
     if action == "transfer":
         name = new_user["username"].strip() if new_user else target["username"]
@@ -198,7 +208,8 @@ def get_settings():
     limit = int(get_setting(db, "fetch_limit_bytes", 0))
     minutes = get_setting(db, "fetch_timeout_minutes")
     minutes = int(minutes) if minutes else int(current_app.config["FETCH_TOTAL_TIMEOUT"] // 60)
-    return jsonify(fetch_limit_mb=limit // (1024 * 1024) or None, fetch_timeout_minutes=minutes or None)
+    return jsonify(fetch_limit_mb=limit // (1024 * 1024) or None, fetch_timeout_minutes=minutes or None,
+                   drive_available=drive.available(), drive_default=get_setting(db, "drive_default", "manual"))
 
 
 @bp.route("/api/admin/settings", methods=["PATCH"])
@@ -216,7 +227,13 @@ def update_settings():
         if minutes is None:
             return jsonify(success=False, error="The time limit must be a whole number of minutes."), 400
         set_setting(db, "fetch_timeout_minutes", minutes)  # 0 = no time limit
+    if "drive_default" in data:
+        if data["drive_default"] not in ("all", "manual"):
+            return jsonify(success=False, error="Invalid network drive setting."), 400
+        set_setting(db, "drive_default", data["drive_default"])
     db.commit()
+    if "drive_default" in data:
+        drive.sync()
     log_event("admin_update_settings", admin=current_user.username, changes=",".join(sorted(data)))
     return jsonify(success=True)
 

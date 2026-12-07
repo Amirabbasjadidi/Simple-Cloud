@@ -4,6 +4,7 @@
   const { api, toast, el, formatBytes } = SC;
   const tbody = document.getElementById("users-body");
   const T = SC.t;
+  const drive = tbody.closest("table").dataset.drive === "1";
   let allUsers = [];
 
   async function load() {
@@ -12,7 +13,7 @@
       allUsers = users;
       tbody.replaceChildren(...users.map(row));
     } catch (e) {
-      tbody.replaceChildren(el("tr", {}, el("td", { colspan: 7, class: "error", text: e.message })));
+      tbody.replaceChildren(el("tr", {}, el("td", { colspan: 8, class: "error", text: e.message })));
     }
   }
 
@@ -40,6 +41,15 @@
     const unlimited = el("input", { type: "checkbox", checked: u.fetch_unlimited,
       "aria-label": `${T("No URL download limit for")} ${u.username}` });
     unlimited.addEventListener("change", () => patch(u, { fetch_unlimited: unlimited.checked }, T("URL download limit updated.")));
+    let driveCell = null;
+    if (drive) {
+      const box = el("input", { type: "checkbox", checked: u.drive_enabled, "aria-label": `${T("Network drive for")} ${u.username}` });
+      box.addEventListener("change", () => patch(u, { drive_enabled: box.checked },
+        box.checked ? T("Network drive turned on.") : T("Network drive turned off.")));
+      driveCell = el("td", { "data-label": T("Network drive") },
+        el("label", { class: "check" }, box, el("span", { text: T("On") })),
+        u.drive_enabled && !u.drive_password_set ? el("span", { class: "muted", text: ` · ${T("no drive password yet")}` }) : null);
+    }
     const actions = el("div", { class: "row-actions" },
       el("button", { class: "btn btn-sm", type: "button", disabled: u.is_self,
         onclick: () => patch(u, { disabled: !u.disabled }, u.disabled ? T("User enabled.") : T("User disabled.")),
@@ -72,6 +82,7 @@
       el("td", { "data-label": T("Quota (MB)") }, quota),
       el("td", { "data-label": T("URL download limit") },
         el("label", { class: "check" }, unlimited, el("span", { text: T("No limit") }))),
+      driveCell,
       el("td", {}, actions));
   }
 
@@ -97,6 +108,23 @@
       btn.disabled = false;
     }
   });
+
+  /* ---------- network drive default ---------- */
+  const driveDefault = document.getElementById("drive-default");
+  if (driveDefault) {
+    api("/api/admin/settings").then((s) => {
+      driveDefault.querySelector(`input[value="${s.drive_default}"]`).checked = true;
+    }).catch((e) => toast(e.message, "error"));
+    driveDefault.addEventListener("change", async (e) => {
+      try {
+        await api("/api/admin/settings", { method: "PATCH", json: { drive_default: e.target.value } });
+        toast(T("Settings saved."), "success");
+        load();  // the users' effective on/off follows the new default
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    });
+  }
 
   /* ---------- delete-user dialog ---------- */
   const NEW = "__new__";  // the "+ New user…" option

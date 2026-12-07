@@ -38,6 +38,7 @@ used to start it). Options:
 | `--dir PATH`, `--data-dir PATH` | Other locations for the code and the data. |
 | `--import-from PATH` | Copy `database.db` and `uploads/` from an old install (see section 7). |
 | `--upgrade` | Also run `apt upgrade`. |
+| `--network-drive` | Let users map their space as a Windows network drive (Samba). See section 4. Remembered for later runs. |
 
 The installer is safe to run again: it keeps your settings and data.
 
@@ -103,6 +104,32 @@ Useful commands:
 systemctl status simplecloud              # is it running?
 journalctl -u simplecloud -n 100          # recent log (sign-ins, uploads, errors)
 journalctl -u simplecloud | grep event=login_failed
+```
+
+### Network drive (Windows)
+
+Install with `--network-drive` (once; later runs remember it). It adds Samba and a FUSE view of each
+user's files, so nothing about how files are stored changes and the web panel and the app keep
+working side by side.
+
+1. **Admin → Network drive:** choose *everyone* or *only users I turn on*, and tick single users in
+   the *Network drive* column.
+2. **Each user → Settings → Network drive:** set a separate drive password and copy the address
+   (`\\cloud.local\USERNAME`).
+3. **Windows:** File Explorer → right-click *This PC* → *Map network drive* → paste the address →
+   tick *Connect using different credentials* → the username and drive password from step 2.
+
+Files saved over the drive show up on the web at once and count against the user's quota; deleted
+files go to the trash. Test on the server first, then from Windows:
+
+```bash
+smbclient //localhost/USERNAME -U USERNAME -c ls     # asks for the drive password
+systemctl status simplecloud-drive                     # the FUSE view
+journalctl -u simplecloud-drive -n 50
+```
+
+```powershell
+net use Z: \\cloud.local\USERNAME /user:USERNAME
 ```
 
 ## 5. Backups
@@ -299,3 +326,5 @@ docker compose exec app flask --app app backup --db-only   # archives land in th
 | "Too many failed attempts" | Wait 15 minutes, or reset the password with the CLI. |
 | `cloud.local` does not resolve | Section 3: the MikroTik record, and that the client uses the router for DNS. |
 | Sign-in loops back to the login page | `COOKIE_SECURE` must be `0` on plain HTTP. |
+| Windows: "network name cannot be found" (error 67) | Run the `smbclient` test from section 4 on the server; `systemctl status simplecloud-drive smbd`; check the drive is on for this user and they set a drive password. |
+| Windows: "multiple connections ... not allowed" (error 1219) | Windows is already signed in to the server as someone else: `net use * /delete`, then try again. |

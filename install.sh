@@ -18,6 +18,7 @@
 #   --upgrade             also run `apt upgrade`
 #   --import-from PATH    copy database.db and uploads/ from an old install (only into an empty data dir)
 #   --workers N           gunicorn workers (default 4)
+#   --network-drive       Windows network drive (SMB) \\server\username for each user (remembered)
 #   -h, --help
 set -euo pipefail
 
@@ -33,12 +34,13 @@ BACKUP_DIR=""
 APT_UPGRADE=0
 IMPORT_FROM=""
 WORKERS=4
+NETWORK_DRIVE=0
 APP_USER=simplecloud
 ENV_FILE=/etc/simplecloud.env
 SERVICE_FILE=/etc/systemd/system/simplecloud.service
 NGINX_SITE=/etc/nginx/sites-available/simplecloud
 
-usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -54,6 +56,7 @@ while [ $# -gt 0 ]; do
         --upgrade) APT_UPGRADE=1; shift ;;
         --import-from) IMPORT_FROM="$2"; shift 2 ;;
         --workers) WORKERS="$2"; shift 2 ;;
+        --network-drive) NETWORK_DRIVE=1; shift ;;
         -h|--help) usage 0 ;;
         *) echo "Unknown option: $1" >&2; usage 1 ;;
     esac
@@ -73,7 +76,14 @@ if [ -z "${DOMAIN_GIVEN:-}" ] && [ -f "$NGINX_SITE" ]; then
     if [ -n "$OLD_NAME" ] && [ "$OLD_NAME" != "_" ]; then DOMAIN="$OLD_NAME"; echo "Using the existing domain $DOMAIN"; fi
 fi
 
+if [ -f "$ENV_FILE" ] && grep -q '^DRIVE_SOCKET=.' "$ENV_FILE"; then NETWORK_DRIVE=1; fi
+SMB_INCLUDE=/etc/samba/simplecloud-drive.conf
+
 [ "$(id -u)" -eq 0 ] || die "run as root: sudo $0 $*"
+if [ "$NETWORK_DRIVE" -eq 1 ] && [ -f /etc/samba/smb.conf ] && \
+   grep -Eiq '^[[:space:]]*username map[[:space:]]*=' /etc/samba/smb.conf; then
+    die "/etc/samba/smb.conf already sets 'username map', which the network drive needs. Remove it or install without --network-drive."
+fi
 [ -z "$BACKUP_KEEP" ] || [[ "$BACKUP_KEEP" =~ ^[1-9][0-9]*$ ]] || die "--backup-keep must be a positive number"
 [ -z "$BACKUP_DIR" ] || [[ "$BACKUP_DIR" == /* ]] || die "--backup-dir must be an absolute path"
 [[ "$WORKERS" =~ ^[0-9]+$ ]] || die "--workers must be a number"
@@ -84,6 +94,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update
 if [ "$APT_UPGRADE" -eq 1 ]; then apt-get upgrade -y; fi
 PKGS=(python3 python3-venv python3-pip git nginx openssl curl)
+[ "$NETWORK_DRIVE" -eq 0 ] || PKGS+=(samba fuse3)
 apt-get install -y "${PKGS[@]}"
 
 # ---------------------------------------------------------------- system user
@@ -161,6 +172,10 @@ if [ -n "$BACKUP_KEEP" ]; then set_value BACKUP_KEEP "$BACKUP_KEEP"; else set_de
 set_default PROXY_COUNT 1
 set_default COOKIE_SECURE 0
 set_default MAX_CONTENT_LENGTH 2147483648
+if [ "$NETWORK_DRIVE" -eq 1 ]; then
+    set_value DRIVE_SOCKET /run/simplecloud-drive.sock
+    set_value DRIVE_MOUNT "$DATA_DIR/drive"
+fi
 chown root:"$APP_USER" "$ENV_FILE"
 chmod 640 "$ENV_FILE"
 
@@ -211,6 +226,71 @@ EOF
 systemctl daemon-reload
 systemctl enable --quiet simplecloud
 systemctl restart simplecloud
+
+# ---------------------------------------------------------------- network drive (optional)
+# Samba serves \\server\<user>; the files come from a FUSE view of the database (drive_fuse.py,
+# run as the app user), and Samba accounts/passwords are managed by a root helper the app reaches
+# over a socket (drive_helper.py; the app itself keeps NoNewPrivileges).
+if [ "$NETWORK_DRIVE" -eq 1 ]; then
+    log "Network drive (SMB)"
+    DRIVE_MOUNT=$(env_value DRIVE_MOUNT)
+    install -d -m 750 -o "$APP_USER" -g "$APP_USER" "$DRIVE_MOUNT"
+    grep -q '^user_allow_other' /etc/fuse.conf 2>/dev/null || echo user_allow_other >> /etc/fuse.conf
+    # No sandboxing options here: they give the service its own mount namespace, and smbd must see the mount.
+    cat > /etc/systemd/system/simplecloud-drive.service <<EOF
+[Unit]
+Description=Simple Cloud network drive (file view for Samba)
+After=network.target
+Before=smbd.service
+
+[Service]
+User=$APP_USER
+Group=$APP_USER
+WorkingDirectory=$INSTALL_DIR
+EnvironmentFile=$ENV_FILE
+ExecStartPre=-/usr/bin/fusermount3 -uz $DRIVE_MOUNT
+ExecStart=$INSTALL_DIR/venv/bin/python -m simplecloud.drive_fuse
+ExecStopPost=-/usr/bin/fusermount3 -uz $DRIVE_MOUNT
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    cat > /etc/systemd/system/simplecloud-drive-helper.socket <<EOF
+[Unit]
+Description=Simple Cloud network drive helper (Samba accounts)
+
+[Socket]
+ListenStream=$(env_value DRIVE_SOCKET)
+SocketUser=root
+SocketGroup=$APP_USER
+SocketMode=0660
+Accept=yes
+
+[Install]
+WantedBy=sockets.target
+EOF
+    cat > /etc/systemd/system/simplecloud-drive-helper@.service <<EOF
+[Unit]
+Description=Simple Cloud network drive helper (Samba accounts)
+
+[Service]
+Environment=SIMPLECLOUD_ENV_FILE=$ENV_FILE
+ExecStart=/usr/bin/python3 -I $INSTALL_DIR/simplecloud/drive_helper.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+EOF
+    grep -qx "include = $SMB_INCLUDE" /etc/samba/smb.conf || printf '\ninclude = %s\n' "$SMB_INCLUDE" >> /etc/samba/smb.conf
+    systemctl daemon-reload
+    systemctl enable --quiet simplecloud-drive.service simplecloud-drive-helper.socket smbd
+    systemctl restart simplecloud-drive.service
+    systemctl start simplecloud-drive-helper.socket
+    SIMPLECLOUD_ENV_FILE="$ENV_FILE" python3 -I "$INSTALL_DIR/simplecloud/drive_helper.py" sync >/dev/null
+    systemctl restart smbd
+    if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then ufw allow Samba >/dev/null; fi
+    echo "Users set their network drive password on the Settings page; the admin chooses who has it on the admin page."
+fi
 
 # ---------------------------------------------------------------- nginx
 log "Nginx reverse proxy"

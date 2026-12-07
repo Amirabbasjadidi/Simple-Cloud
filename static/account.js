@@ -61,6 +61,67 @@ document.getElementById("password-form").addEventListener("submit", async (e) =>
   });
 })();
 
+/* Network drive: \server\share address, sign-in name and a separate drive password. */
+(() => {
+  const card = document.getElementById("drive-card");
+  if (!card) return;
+  const $ = (id) => document.getElementById(id);
+  const form = $("drive-password-form");
+
+  async function load() {
+    let d;
+    try {
+      d = await SC.api("/api/drive");
+    } catch (err) {
+      SC.toast(err.message, "error");
+      return;
+    }
+    if (!d.available) return;
+    card.hidden = false;
+    const [badge, cls, text] = !d.enabled
+      ? [T("Off"), "", T("The network drive isn't turned on for your account. Ask your administrator.")]
+      : !d.password_set
+        ? [T("Not set up"), "badge-warning", T("Set a drive password below, then connect from your computer.")]
+        : [T("Ready"), "badge-success", T("Drive password set on {date}.", { date: new Date(d.password_set_at * 1000).toLocaleString(SC.lang) })];
+    $("drive-badge").className = `badge ${cls}`.trim();
+    $("drive-badge").textContent = badge;
+    $("drive-status-text").textContent = text;
+    $("drive-details").hidden = !d.enabled;
+    if (d.enabled) {
+      $("drive-address").textContent = d.address;
+      $("drive-login").textContent = d.login;
+    }
+  }
+
+  $("drive-copy").addEventListener("click", () => SC.copy($("drive-address").textContent,
+    { done: T("Address copied."), title: T("Network drive"), label: T("Copy this address") }));
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const next = $("drive-new");
+    const repeat = $("drive-repeat");
+    if (next.value !== repeat.value) {
+      SC.toast(T("The new passwords do not match."), "error");
+      repeat.focus();
+      return;
+    }
+    const btn = form.querySelector("button[type=submit]");
+    btn.disabled = true;
+    try {
+      await SC.api("/api/drive/password", { method: "POST", json: { current_password: $("drive-current").value, password: next.value } });
+      SC.toast(T("Drive password saved."), "success");
+      form.reset();
+      load();
+    } catch (err) {
+      SC.toast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  load();
+})();
+
 /* Devices: pair a phone with a QR code, list and sign out devices. */
 (() => {
   const list = document.getElementById("device-list");

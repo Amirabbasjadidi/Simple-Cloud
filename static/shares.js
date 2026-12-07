@@ -6,28 +6,7 @@
   const { api, toast, el } = SC;
   const T = SC.t;
 
-  /* navigator.clipboard exists only on HTTPS (and localhost); on a plain-HTTP LAN install the
-     legacy execCommand copy still works. Last resort: show the link to copy by hand. */
-  function legacyCopy(text) {
-    const ta = el("textarea", { readonly: true, class: "sr-only" });
-    ta.value = text;
-    document.body.append(ta);
-    ta.select();
-    let ok = false;
-    try { ok = document.execCommand("copy"); } catch (_) { /* unsupported */ }
-    ta.remove();
-    return ok;
-  }
-
-  async function copy(text) {
-    let ok = false;
-    if (navigator.clipboard && window.isSecureContext) {
-      try { await navigator.clipboard.writeText(text); ok = true; } catch (_) { /* denied */ }
-    }
-    if (!ok) ok = legacyCopy(text);
-    if (ok) toast(T("Link copied."), "success", 2500);
-    else await SC.prompt({ title: T("Share link"), label: T("Copy this link"), value: text, confirmText: T("Done") });
-  }
+  const copy = (text) => SC.copy(text, { done: T("Link copied."), title: T("Share link"), label: T("Copy this link") });
 
   function describe(s) {
     const parts = [];
