@@ -236,6 +236,21 @@ if [ "$NETWORK_DRIVE" -eq 1 ]; then
     DRIVE_MOUNT=$(env_value DRIVE_MOUNT)
     install -d -m 750 -o "$APP_USER" -g "$APP_USER" "$DRIVE_MOUNT"
     grep -q '^user_allow_other' /etc/fuse.conf 2>/dev/null || echo user_allow_other >> /etc/fuse.conf
+    # Ubuntu's AppArmor profile for fusermount3 only allows mounts under home, /mnt, /media...
+    # ("fusermount3: mount failed: Permission denied"); allow our mount point too.
+    if [ -f /etc/apparmor.d/fusermount3 ]; then
+        AA_LOCAL=/etc/apparmor.d/local/fusermount3
+        mkdir -p /etc/apparmor.d/local
+        grep -qF "$DRIVE_MOUNT/," "$AA_LOCAL" 2>/dev/null || cat >> "$AA_LOCAL" <<EOF
+# Simple Cloud network drive (added by install.sh)
+mount fstype={fuse,fuse.*} -> $DRIVE_MOUNT/,
+umount $DRIVE_MOUNT/,
+EOF
+        if command -v apparmor_parser >/dev/null; then
+            apparmor_parser -r /etc/apparmor.d/fusermount3 \
+                || echo "Warning: could not reload the fusermount3 AppArmor profile; the network drive may not mount." >&2
+        fi
+    fi
     # No sandboxing options here: they give the service its own mount namespace, and smbd must see the mount.
     cat > /etc/systemd/system/simplecloud-drive.service <<EOF
 [Unit]

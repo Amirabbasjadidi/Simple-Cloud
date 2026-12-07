@@ -326,5 +326,6 @@ docker compose exec app flask --app app backup --db-only   # archives land in th
 | "Too many failed attempts" | Wait 15 minutes, or reset the password with the CLI. |
 | `cloud.local` does not resolve | Section 3: the MikroTik record, and that the client uses the router for DNS. |
 | Sign-in loops back to the login page | `COOKIE_SECURE` must be `0` on plain HTTP. |
+| `simplecloud-drive` fails with `fusermount3: mount failed: Permission denied` | AppArmor on newer Ubuntu: re-run the installer with `--network-drive` (it allows the mount point in `/etc/apparmor.d/local/fusermount3`); `sudo dmesg \| grep fusermount` shows the denial. |
 | Windows: "network name cannot be found" (error 67) | Run the `smbclient` test from section 4 on the server; `systemctl status simplecloud-drive smbd`; check the drive is on for this user and they set a drive password. |
 | Windows: "multiple connections ... not allowed" (error 1219) | Windows is already signed in to the server as someone else: `net use * /delete`, then try again. |
