@@ -22,6 +22,7 @@
     share_password_failed: "Share link: wrong password", upload_link_create: "Upload link created",
     upload_link_revoke: "Upload link revoked", upload_link_password_failed: "Upload link: wrong password",
     admin_create_user: "Admin: user created", admin_update_user: "Admin: user changed", admin_delete_user: "Admin: user deleted",
+    stream_link: "Link to play in another app",
     admin_update_settings: "Admin: settings changed", admin_backup_start: "Admin: backup started",
     admin_app_upload: "Admin: Android app uploaded", admin_app_update: "Admin: Android app details changed",
     cli_adduser: "Server: user created", cli_deleteuser: "Server: user deleted", cli_setadmin: "Server: admin role changed",

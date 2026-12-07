@@ -200,6 +200,33 @@
     return li;
   }
 
+  /* Play in another app (VLC, MX Player...): they handle any container, audio track and subtitle. */
+  const playDlg = document.getElementById("play-dialog");
+  const onAndroid = /Android/i.test(navigator.userAgent);
+  async function playElsewhere(f) {
+    let r;
+    try {
+      r = await api(`/api/files/${f.id}/stream`, { method: "POST" });
+    } catch (e) {
+      toast(e.message, "error");
+      return;
+    }
+    // Chrome on Android opens intent:// links in the named app (or offers to install it); no package = the app chooser.
+    const u = new URL(r.url);
+    const type = f.mime_type.startsWith("audio/") ? "audio/*" : "video/*";
+    const intent = (pkg) => `intent://${u.host}${u.pathname}#Intent;scheme=${u.protocol.slice(0, -1)};type=${type};`
+      + `${pkg ? `package=${pkg};` : ""}S.title=${encodeURIComponent(f.name)};end`;
+    const $ = (id) => document.getElementById(id);
+    $("play-file").textContent = f.name;
+    $("play-vlc").href = intent("org.videolan.vlc");
+    $("play-mx").href = intent("com.mxtech.videoplayer.ad");
+    $("play-other").href = intent(null);
+    $("play-android").hidden = !onAndroid;
+    $("play-desktop-hint").hidden = onAndroid;
+    $("play-copy").onclick = () => SC.copy(r.url, { done: T("Link copied."), title: T("Play in another app"), label: T("Copy this link") });
+    SC.openDialog(playDlg);
+  }
+
   function fileItem(f) {
     const k = kind(f);
     const thumb = el("span", { class: "thumb" });
@@ -229,6 +256,7 @@
       el("a", { class: "btn btn-sm btn-icon btn-ghost", href: f.download_url, download: "", title: T("Download"),
         "aria-label": `${T("Download")}: ${f.name}` }, icon("download")),
       moreMenu(f.name, [
+        f.streamable ? ["Play in another app", "play", () => playElsewhere(f)] : null,
         SC.share ? ["Share", "link", () => SC.share(f)] : null,
         ["Rename", "edit", () => renameFile(f)],
         ["Move", "move", () => move("file", f)],

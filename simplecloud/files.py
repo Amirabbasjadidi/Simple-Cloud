@@ -1,8 +1,9 @@
 import os
 import time
 
-from flask import Blueprint, abort, jsonify, redirect, render_template, request, send_file, url_for
+from flask import Blueprint, abort, current_app, jsonify, redirect, render_template, request, send_file, url_for
 from flask_login import current_user, login_required
+from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from . import quota, storage
 from .db import get_db
@@ -188,6 +189,21 @@ def thumb_state(r):
         return "missing"
 
 
+# Played by other apps (VLC, MX Player...), which handle any container, track or subtitle themselves.
+MEDIA_EXTENSIONS = {"mkv", "mp4", "m4v", "webm", "avi", "mov", "wmv", "flv", "mpg", "mpeg", "ts", "m2ts", "3gp",
+                    "mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma"}
+STREAM_HOURS = 12  # long enough to pause a film and come back
+
+
+def streamable(r):
+    return r["mime_type"].startswith(("video/", "audio/")) or \
+        r["name"].rsplit(".", 1)[-1].lower() in MEDIA_EXTENSIONS
+
+
+def _stream_signer():
+    return URLSafeTimedSerializer(current_app.config["SECRET_KEY"], salt="stream-link")
+
+
 def file_json(r):
     return {
         "id": r["id"], "name": r["name"], "size": r["size"], "mime_type": r["mime_type"],
@@ -196,6 +212,7 @@ def file_json(r):
         "preview_url": url_for("files.preview", file_id=r["id"]),
         "thumb": thumb_state(r), "thumb_url": url_for("thumbs.thumb", file_id=r["id"]),
         "uploaded_by": r["uploaded_by"], "via_link": r["upload_link_id"] is not None,
+        "streamable": streamable(r),
     }
 
 
@@ -458,6 +475,36 @@ def delete_file(file_id):
 @login_required
 def download(file_id):
     return _send(_owned_file_or_404(file_id), inline=False)
+
+
+@bp.route("/api/files/<int:file_id>/stream", methods=["POST"])
+@login_required
+def stream_link(file_id):
+    """A link another app can play without signing in: it works for STREAM_HOURS, and stops at once
+    if the file is deleted or the user's password changes, or the account is disabled."""
+    row = _owned_file_or_404(file_id)
+    if not streamable(row):
+        return jsonify(success=False, error="Only video and audio files can be played in another app."), 400
+    version = get_db().execute("SELECT session_version FROM users WHERE id = ?", (current_user.id,)).fetchone()[0]
+    token = _stream_signer().dumps({"f": row["id"], "u": current_user.id, "v": version})
+    log_event("stream_link", user=current_user.username, file_id=row["id"], name=row["name"])
+    return jsonify(success=True, url=url_for("files.stream", token=token, name=row["name"], _external=True),
+                   expires_at=time.time() + STREAM_HOURS * 3600)
+
+
+@bp.route("/stream/<token>/<path:name>")  # GET and HEAD; the name is only for the player's title
+def stream(token, name):
+    try:
+        data = _stream_signer().loads(token, max_age=STREAM_HOURS * 3600)
+    except BadSignature:  # also expired
+        abort(404)
+    row = get_db().execute(
+        "SELECT f.* FROM files f JOIN users u ON u.id = f.user_id WHERE f.id = ? AND f.user_id = ? "
+        "AND f.deleted_at IS NULL AND u.disabled = 0 AND u.session_version = ?",
+        (data.get("f"), data.get("u"), data.get("v"))).fetchone()
+    if row is None or not streamable(row):
+        abort(404)
+    return _send(row, inline=True)
 
 
 @bp.route("/files/<int:file_id>/preview")
