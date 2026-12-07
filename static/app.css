@@ -292,6 +292,8 @@ img, svg, video { max-inline-size: 100%; }
 .btn-sm { min-block-size: 36px; padding: 0 var(--space-3); }
 .btn-icon { padding: 0; inline-size: var(--tap); }
 .btn-icon.btn-sm { inline-size: 36px; }
+.btn.is-loading .icon { animation: spin .8s linear infinite; }
+@keyframes spin { to { rotate: 360deg; } }
 .btn-block { display: flex; inline-size: 100%; }
 @media (pointer: coarse) { .btn-sm, .btn-icon.btn-sm { min-block-size: var(--tap); min-inline-size: var(--tap); } }
 

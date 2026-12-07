@@ -62,6 +62,19 @@
     }
   }
 
+  // Files also change from other places (the phone app, the network drive): reload this folder in place.
+  const refreshBtn = document.getElementById("refresh");
+  refreshBtn.addEventListener("click", async () => {
+    refreshBtn.disabled = true;
+    refreshBtn.classList.add("is-loading");
+    try {
+      await Promise.all([load(), SC.refreshUsage()]);
+    } finally {
+      refreshBtn.disabled = false;
+      refreshBtn.classList.remove("is-loading");
+    }
+  });
+
   function navigate(folderId, push = true) {
     state.folder = folderId ? String(folderId) : null;
     state.q = "";
