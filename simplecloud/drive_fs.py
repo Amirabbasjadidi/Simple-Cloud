@@ -14,6 +14,7 @@ existing one (same id, so its share links keep working). Quota is enforced while
 temp files (~$x.docx, ~WRL0001.tmp), which are removed for good so every save doesn't fill the trash.
 """
 import calendar
+import contextlib
 import errno
 import itertools
 import os
@@ -25,12 +26,14 @@ import time
 import uuid
 
 from . import quota, storage
-from .db import get_db
+from flask import g
+
+from .db import connect, get_db
 from .drive_helper import ENABLED_WHERE, default_on
 from .events import log_event
 from .files import add_file, destroy_files, subfolder_ids, thumb_path, trash_files
 
-TEMP_NAME = re.compile(r"(~\$.*|~.*\.tmp)", re.IGNORECASE)
+TEMP_NAME = re.compile(r"(~\$.*|~.*\.tmp|[0-9a-f]{8}\.tmp)", re.IGNORECASE)  # Office lock/temp files
 TEMP_SUFFIX = ".drive"  # in-progress writes, under UPLOAD_FOLDER/<user_id>/
 _BINARY = getattr(os, "O_BINARY", 0)  # Windows (tests only): no newline translation
 
@@ -70,11 +73,25 @@ class DriveFS:
         self.handles = {}  # fh -> (fd, Pending or None)
         self.fhs = itertools.count(1)
         self.owner = (os.getuid(), os.getgid()) if hasattr(os, "getuid") else (0, 0)
+        self.local = threading.local()  # one database connection per FUSE thread
 
     # ---------------------------------------------------------------- lookup
 
+    @contextlib.contextmanager
     def _ctx(self):
-        return self.app.app_context()
+        """App context with this thread's database connection, kept open between calls: opening one per
+        call made every getattr (Samba asks after each write) cost about a millisecond."""
+        with self.app.app_context():
+            db = getattr(self.local, "db", None)
+            if db is None:
+                db = self.local.db = connect(self.app.config["DATABASE"])
+            g.db = db
+            try:
+                yield
+            finally:
+                if db.in_transaction:
+                    db.rollback()
+                g.pop("db", None)  # not closed by the app context's teardown
 
     def _user(self, db, part):
         """(id, username) of a user with the drive on, or ENOENT."""
@@ -135,6 +152,10 @@ class DriveFS:
                     st_mtime=when, st_ctime=when, st_atime=when)
 
     def getattr(self, path, fh=None):
+        with self.lock:
+            p = self.handles.get(fh, (None, None))[1] if fh else None
+            if p is not None:  # a file open for writing: its temp file answers, no database needed
+                return self._file_attrs(os.fstat(p.fd).st_size, time.time())
         with self.lock, self._ctx():
             uid, _, kind, obj = self._resolve(get_db(), path)
             if kind in ("root", "home"):
@@ -142,11 +163,12 @@ class DriveFS:
             if kind == "dir":
                 return self._dir_attrs(_ts(obj["created_at"]))
             if kind == "pending":
-                size, when = os.fstat(obj.fd).st_size, time.time()
-            else:
-                size, when = obj["size"], _ts(obj["created_at"])
-            return dict(st_mode=stat.S_IFREG | 0o644, st_nlink=1, st_size=size, st_uid=self.owner[0],
-                        st_gid=self.owner[1], st_mtime=when, st_ctime=when, st_atime=when)
+                return self._file_attrs(os.fstat(obj.fd).st_size, time.time())
+            return self._file_attrs(obj["size"], _ts(obj["created_at"]))
+
+    def _file_attrs(self, size, when):
+        return dict(st_mode=stat.S_IFREG | 0o644, st_nlink=1, st_size=size, st_uid=self.owner[0],
+                    st_gid=self.owner[1], st_mtime=when, st_ctime=when, st_atime=when)
 
     def readdir(self, path, fh):
         with self.lock, self._ctx():
@@ -359,19 +381,21 @@ class DriveFS:
     def unlink(self, path):
         with self.lock, self._ctx():
             db = get_db()
-            uid, username, kind, obj = self._resolve(db, path)
-            if kind == "pending":
-                obj.deleted = True
-                del self.pending[obj.key]
-                if obj.file_id:  # an existing file being rewritten: delete it as well
-                    row = db.execute("SELECT * FROM files WHERE id = ? AND deleted_at IS NULL",
-                                     (obj.file_id,)).fetchone()
-                    if row is not None:
-                        self._remove_file(db, uid, username, row)
-            elif kind == "file":
-                self._remove_file(db, uid, username, obj)
-            else:
-                raise _err(errno.EISDIR)
+            self._drop(db, *self._resolve(db, path))
+
+    def _drop(self, db, uid, username, kind, obj):
+        """Take a file off its name (unlink, or replaced by a rename); open handles keep reading it."""
+        if kind == "pending":
+            obj.deleted = True
+            del self.pending[obj.key]
+            if obj.file_id:  # an existing file open for writing: delete it as well
+                row = db.execute("SELECT * FROM files WHERE id = ? AND deleted_at IS NULL", (obj.file_id,)).fetchone()
+                if row is not None:
+                    self._remove_file(db, uid, username, row)
+        elif kind == "file":
+            self._remove_file(db, uid, username, obj)
+        else:
+            raise _err(errno.EISDIR)
 
     def mkdir(self, path, mode):
         with self.lock, self._ctx():
@@ -412,13 +436,19 @@ class DriveFS:
                                                               and target[1]["id"] == obj["id"])):
                 return  # same item
             if target is not None:
-                if target[0] != "file" or kind == "dir":
+                if target[0] == "dir" or kind == "dir":
                     raise _err(errno.EEXIST)
-                self._remove_file(db, uid, username, target[1])  # Office: the new version replaces the old
+                # Office: the new version replaces the old one, even while Word still has it open.
+                self._drop(db, uid, username, *target)
             if kind == "pending":
                 del self.pending[obj.key]
                 obj.folder_id, obj.name = folder_id, name
                 self.pending[obj.key] = obj
+                if obj.file_id:  # an existing file open for writing: its row moves with it
+                    db.execute("UPDATE files SET name = ?, folder_id = ?, mime_type = ? WHERE id = ? "
+                               "AND deleted_at IS NULL", (name, folder_id, storage.guess_mime(name), obj.file_id))
+                    db.commit()
+                    log_event("drive_file_update", user=username, file_id=obj.file_id, name=name, folder_id=folder_id)
             elif kind == "file":
                 db.execute("UPDATE files SET name = ?, folder_id = ?, mime_type = ? WHERE id = ?",
                            (name, folder_id, storage.guess_mime(name), obj["id"]))
