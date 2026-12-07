@@ -39,6 +39,7 @@
   "Disabled": "غیرفعال",
   "Dismiss": "بستن",
   "Done": "تمام",
+  "Refresh": "تازه‌سازی",
   "Download": "دانلود",
   "Download limit (optional)": "سقف دانلود (اختیاری)",
   "Download started.": "دانلود شروع شد.",
@@ -592,6 +593,5 @@
   "The network drive is not available for your account.": "درایو شبکه برای حساب شما در دسترس نیست.",
   "This password cannot be used for the network drive.": "این رمز را نمی‌توان برای درایو شبکه استفاده کرد.",
   "The network drive could not be updated. Try again later.": "درایو شبکه به‌روز نشد. کمی بعد دوباره امتحان کنید.",
-  "Invalid network drive setting.": "تنظیم درایو شبکه نامعتبر است.",
-  "Refresh": "تازه‌سازی"
+  "Invalid network drive setting.": "تنظیم درایو شبکه نامعتبر است."
 }
