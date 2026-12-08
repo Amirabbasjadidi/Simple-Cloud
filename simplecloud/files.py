@@ -1,3 +1,4 @@
+import io
 import os
 import time
 
@@ -144,6 +145,13 @@ def preview_kind(mime):
     return None
 
 
+FILE_CSP = {
+    "pdf": "frame-ancestors 'self'",
+    "sandbox": ("default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; "
+                "frame-ancestors 'self'; sandbox"),
+}
+
+
 def _send(row, inline):
     path = storage.abs_path(row["stored_name"])
     if not os.path.isfile(path):
@@ -158,17 +166,21 @@ def _send(row, inline):
         mime = row["mime_type"]
     else:
         mime = "application/octet-stream"
+    accel = current_app.config["X_ACCEL_PREFIX"]
     # download_name with non-ASCII characters is sent as RFC 5987 filename*=UTF-8''...
-    resp = send_file(path, mimetype=mime, as_attachment=not kind, download_name=row["name"], conditional=True)
+    # With Nginx in front only the headers come from here (an empty body); Nginx sends the file,
+    # with Range, and no app worker waits on a slow or paused player.
+    resp = send_file(io.BytesIO() if accel else path, mimetype=mime, as_attachment=not kind,
+                     download_name=row["name"], conditional=not accel)
     if raw:
         del resp.headers["Content-Disposition"]
-    if kind == "pdf":
-        # Chrome's PDF viewer is blocked ("This content is blocked") by sandbox or default-src/object-src 'none'.
-        csp = "frame-ancestors 'self'"
-    else:
-        csp = ("default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; "
-               "frame-ancestors 'self'; sandbox")
-    resp.headers["Content-Security-Policy"] = csp
+    # Chrome's PDF viewer is blocked ("This content is blocked") by sandbox or default-src/object-src 'none'.
+    policy = "pdf" if kind == "pdf" else "sandbox"
+    resp.headers["Content-Security-Policy"] = FILE_CSP[policy]
+    if accel:
+        # Nginx drops this response's other headers, so each policy has its own internal location
+        # that adds the same CSP (install.sh writes them from FILE_CSP)
+        resp.headers["X-Accel-Redirect"] = f"{accel}{policy}/{row['stored_name']}"
     return resp
 
 

@@ -36,6 +36,9 @@ def load_config():
         "SECRET_KEY": get("SECRET_KEY"),
         "DATABASE": get("DATABASE", os.path.join(ROOT, "database.db")),
         "UPLOAD_FOLDER": get("UPLOAD_FOLDER", os.path.join(ROOT, "uploads")),
+        # Set by install.sh when its Nginx serves UPLOAD_FOLDER under this internal path: the app checks
+        # access and Nginx sends the bytes (X-Accel-Redirect). Empty = the app sends files itself.
+        "X_ACCEL_PREFIX": get("X_ACCEL_PREFIX", ""),
         # Keep on the same filesystem as UPLOAD_FOLDER so migration backups can use hard links.
         "BACKUP_FOLDER": backup_folder,
         # Database-only backups (`flask backup --db-only`, the nightly timer); may be another disk or a NAS.
