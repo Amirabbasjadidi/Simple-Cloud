@@ -218,6 +218,7 @@
   "View": "نما",
   "Waiting": "در انتظار",
   "Waiting…": "در انتظار…",
+  "{size}/s": "{size} در ثانیه",
   "You have not shared any files yet. Use “Share” in the file manager.": "هنوز فایلی به اشتراک نگذاشته‌اید. در مدیریت فایل از «اشتراک‌گذاری» استفاده کنید.",
   "You must set a new password before using Simple Cloud.": "پیش از استفاده از سیمپل کلاد باید گذرواژهٔ جدیدی تعیین کنید.",
   "and everything inside it will be deleted permanently.": "و همهٔ محتوای آن برای همیشه حذف می‌شود.",

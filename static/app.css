@@ -550,7 +550,7 @@ body:has(.listing.selecting) .toasts { inset-block-end: 132px; }  /* toasts abov
 .queue-item { display: grid; gap: var(--space-2); padding: var(--space-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
 .queue-head { display: flex; gap: var(--space-2); align-items: center; min-inline-size: 0; }
 .queue-name { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: var(--text-sm); }
-.queue-status { font-size: var(--text-sm); }
+.queue-status { font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .queue-empty { padding: var(--space-5); text-align: center; color: var(--fg-muted); border: 1px dashed var(--border); border-radius: var(--radius); }
 
 /* ---------- shares ---------- */

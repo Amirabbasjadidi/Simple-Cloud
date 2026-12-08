@@ -5,7 +5,7 @@
    data-api points at the link's endpoints and the link decides the folder. */
 (() => {
   const { api, toast, el, formatBytes } = SC;
-  const T = (s) => (SC.t ? SC.t(s) : s);
+  const T = (s, vars) => (SC.t ? SC.t(s, vars) : s);
   const PARALLEL = 2;
   const RETRIES = 5;
   const queueEl = document.getElementById("queue");
@@ -77,7 +77,17 @@
     const pct = item.file.size ? Math.floor((done / item.file.size) * 100) : 100;
     item.bar.querySelector("span").style.width = `${pct}%`;
     item.bar.setAttribute("aria-valuenow", String(pct));
-    item.status.textContent = `${SC.num(pct)}% · ${formatBytes(done)} / ${formatBytes(item.file.size)}`;
+    // speed over the last ~2 s, so it follows the real connection without jumping on every event
+    const now = performance.now();
+    const s = item.sample || (item.sample = { t: now, bytes: done });
+    if (done < s.bytes) Object.assign(s, { t: now, bytes: done });  // a chunk is being retried
+    else if (now - s.t >= 2000) {
+      item.speed = ((done - s.bytes) * 1000) / (now - s.t);
+      Object.assign(s, { t: now, bytes: done });
+    }
+    const speed = item.speed !== undefined && done < item.file.size
+      ? ` · ${T("{size}/s", { size: formatBytes(item.speed) })}` : "";
+    item.status.textContent = `${SC.num(pct)}% · ${formatBytes(done)} / ${formatBytes(item.file.size)}${speed}`;
   }
 
   function sendChunk(item, offset, blob) {
