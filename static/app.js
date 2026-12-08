@@ -313,8 +313,12 @@ const SC = (() => {
   function legacyCopy(text) {
     const ta = el("textarea", { readonly: true, class: "sr-only" });
     ta.value = text;
-    document.body.append(ta);
+    // inside the open modal dialog: everything outside it is inert, so a textarea in <body> can't be
+    // selected and the browser "copies" nothing while still reporting success (seen on Android over HTTP)
+    (document.querySelector("dialog[open]") || document.body).append(ta);
+    ta.focus();
     ta.select();
+    ta.setSelectionRange(0, text.length);  // iOS ignores select()
     let ok = false;
     try { ok = document.execCommand("copy"); } catch (_) { /* unsupported */ }
     ta.remove();
