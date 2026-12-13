@@ -34,6 +34,31 @@ def test_mkv_gets_a_frame(two_users, tmp_path):
     assert listed(alice, "film.mkv")["thumb"] == "ready"
 
 
+def luma(jpeg, tmp_path):
+    """(mean, stdev) of a JPEG's brightness, measured by ffmpeg."""
+    (tmp_path / "t.jpg").write_bytes(jpeg)
+    err = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(tmp_path / "t.jpg"), "-vf", "showinfo", "-f", "null", "-"],
+                         capture_output=True).stderr
+    m = thumbs._STATS.search(err)
+    return int(m[1]), float(m[2])
+
+
+@needs_ffmpeg
+def test_frame_comes_from_mid_film_and_skips_black(tmp_path):
+    """Black for the first 6 s of 10 (like titles or a dark opening): the middle (5 s) is black too,
+    so another point is tried; an all-black video still gets its least-blank frame."""
+    film = tmp_path / "dark-start.mkv"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:size=640x360:duration=6:rate=10",
+                    "-f", "lavfi", "-i", "testsrc=size=640x360:duration=4:rate=10",
+                    "-filter_complex", "[0][1]concat=n=2:v=1", "-c:v", "mpeg4", str(film)], check=True)
+    mean, stdev = luma(thumbs.video_frame(str(film)), tmp_path)
+    assert mean >= thumbs.DARK_MEAN and stdev >= thumbs.FLAT_STDEV
+    black = tmp_path / "black.mkv"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:size=640x360:duration=4:rate=10",
+                    "-c:v", "mpeg4", str(black)], check=True)
+    assert thumbs.video_frame(str(black))[:3] == b"\xff\xd8\xff"
+
+
 @needs_ffmpeg
 def test_playlist_disguised_as_video_reads_nothing_else(app, two_users, tmp_path):
     """An ffconcat playlist named .mkv that points at a file next to it (absolute paths are refused
