@@ -2,11 +2,13 @@
 
 - Images and PDF: the browser that first lists the file draws a scaled copy / page 1 and uploads a
   small JPEG (PUT). Small images (files.SMALL_IMAGE) get none: they are their own thumbnail.
-- Video (MKV, AVI, HEVC... that browsers can't play too): ffmpeg grabs a frame here on first request.
+- Video (MKV, AVI, HEVC... that browsers can't play too): ffmpeg grabs a mid-film frame here on first
+  request, skipping black or blank ones.
 - Music: the cover embedded in the file (ID3v2 APIC, as in most MP3s) is read here on first request.
 An empty .thumb file means "tried, nothing to show", so nobody tries again.
 """
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -80,34 +82,45 @@ def id3_cover(path):
 
 # ffmpeg reads only this one file, as a plain video container: playlist/concat formats (HLS, ffconcat...)
 # could make it pull in other files or URLs, so a crafted upload can't leak them into its thumbnail.
-FFMPEG_INPUT = ["-nostdin", "-v", "error", "-protocol_whitelist", "file",
+FFMPEG_INPUT = ["-hide_banner", "-protocol_whitelist", "file",
                 "-format_whitelist", "matroska,mov,avi,flv,asf,mpeg,mpegts,ogg"]
 _ffmpeg_slots = threading.BoundedSemaphore(2)  # per worker: a folder of films doesn't swamp the CPU
+FRAME_AT = (0.5, 0.35, 0.65, 0.2)  # share of the duration: mid-film first, then elsewhere if it's dark
+DARK_MEAN, FLAT_STDEV = 40, 12     # luma 16..235: a black or one-colour frame (night scene, title card)
+_STATS = re.compile(rb"mean:\[(\d+).*?stdev:\[([\d.]+)")
+
+
+def _frame(ffmpeg, path, at):
+    """(JPEG 320 px wide, (luma mean, luma stdev) or None) of the frame at `at` seconds."""
+    r = subprocess.run([ffmpeg, "-nostdin", *FFMPEG_INPUT, "-v", "info", "-ss", f"{at:.2f}", "-i", path, "-frames:v", "1",
+                        "-vf", "scale=320:-2,showinfo", "-q:v", "5", "-f", "image2", "-c:v", "mjpeg", "pipe:1"],
+                       capture_output=True, timeout=60)
+    m = _STATS.search(r.stderr)
+    return r.stdout, (int(m[1]), float(m[2])) if m else None
 
 
 def video_frame(path):
-    """A JPEG frame 320 px wide, about 10% in (past opening logos), or None."""
+    """A JPEG frame from the middle of the video that isn't black or blank, or None."""
     ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
     if not ffmpeg or not ffprobe:
         return None
+    best, best_spread = None, -1.0
     with _ffmpeg_slots:
         try:
-            out = subprocess.run([ffprobe, *FFMPEG_INPUT, "-show_entries", "format=duration", "-of", "csv=p=0", path],
-                                 capture_output=True, timeout=30).stdout
-            duration = float(out.strip() or 0)
+            out = subprocess.run([ffprobe, *FFMPEG_INPUT, "-v", "error", "-show_entries", "format=duration",
+                                  "-of", "csv=p=0", path], capture_output=True, timeout=30).stdout
+            duration = float(out.strip() or 0)  # 0 (unknown): only the first frame is tried
+            for at in dict.fromkeys([duration * share for share in FRAME_AT] + [0]):
+                jpeg, stats = _frame(ffmpeg, path, at)
+                if image_type(jpeg) != "image/jpeg" or len(jpeg) > MAX_THUMB:
+                    continue
+                if stats is None or (stats[0] >= DARK_MEAN and stats[1] >= FLAT_STDEV):
+                    return jpeg
+                if stats[1] > best_spread:  # all dark: keep the one with the most to see
+                    best, best_spread = jpeg, stats[1]
         except (subprocess.TimeoutExpired, ValueError):
-            return None
-        for at in dict.fromkeys((min(duration / 10, 300), 0)):  # short or odd files: the first frame
-            try:
-                jpeg = subprocess.run(
-                    [ffmpeg, *FFMPEG_INPUT, "-ss", f"{at:.2f}", "-i", path, "-frames:v", "1",
-                     "-vf", "scale=320:-2", "-q:v", "5", "-f", "image2", "-c:v", "mjpeg", "pipe:1"],
-                    capture_output=True, timeout=60).stdout
-            except subprocess.TimeoutExpired:
-                return None
-            if image_type(jpeg) == "image/jpeg" and len(jpeg) <= MAX_THUMB:
-                return jpeg
-    return None
+            pass
+    return best
 
 
 @bp.route("/files/<int:file_id>/thumb", methods=["GET"])
