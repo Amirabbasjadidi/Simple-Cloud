@@ -239,8 +239,8 @@
       thumb.append(img);
       if (f.thumb === "missing") thumb.dataset.makeThumb = JSON.stringify({ id: f.id, kind: "image",
         size: f.size, preview: f.preview_url, thumb: f.thumb_url });
-    } else if (f.thumb === "ready" || (f.thumb === "missing" && f.preview_kind === "audio")) {
-      // audio: the server reads the embedded cover on first request; no cover -> back to the icon
+    } else if (f.thumb === "ready" || (f.thumb === "missing" && f.preview_kind !== "pdf")) {
+      // video/audio: the server grabs a frame / reads the cover on first request; nothing -> back to the icon
       const img = el("img", { src: f.thumb_url, alt: "", loading: "lazy", decoding: "async",
         class: f.preview_kind === "audio" ? "thumb-cover" : "" });
       img.addEventListener("error", () => img.replaceWith(icon(k, "icon-lg")));

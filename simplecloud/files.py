@@ -190,7 +190,7 @@ SMALL_IMAGE = 100 * 1024  # images up to this size are their own thumbnail
 def thumb_state(r):
     """ready | none (tried, nothing to show; for an image: use the image itself) | missing (not made
     yet) | None (kind has no thumbnail)."""
-    kind = preview_kind(r["mime_type"])
+    kind = "video" if is_video(r) else preview_kind(r["mime_type"])
     if kind == "image" and r["size"] <= SMALL_IMAGE:  # SVG is "text", never an image here
         return "none"
     if kind not in ("image", "pdf", "video", "audio"):
@@ -202,8 +202,8 @@ def thumb_state(r):
 
 
 # Played by other apps (VLC, MX Player...), which handle any container, track or subtitle themselves.
-MEDIA_EXTENSIONS = {"mkv", "mp4", "m4v", "webm", "avi", "mov", "wmv", "flv", "mpg", "mpeg", "ts", "m2ts", "3gp",
-                    "mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma"}
+VIDEO_EXTENSIONS = {"mkv", "mp4", "m4v", "webm", "avi", "mov", "wmv", "flv", "mpg", "mpeg", "ts", "m2ts", "3gp"}
+MEDIA_EXTENSIONS = VIDEO_EXTENSIONS | {"mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "wma"}
 STREAM_HOURS = 12  # default; long enough to pause a film and come back
 STREAM_HOURS_MAX = 720  # 30 days
 
@@ -211,6 +211,11 @@ STREAM_HOURS_MAX = 720  # 30 days
 def stream_hours(db):
     """How long a play-in-another-app link works; the admin sets it on the admin page."""
     return int(get_setting(db, "stream_hours", STREAM_HOURS))
+
+
+def is_video(r):
+    """Any video, MKV included, even one the browser can't play (its thumbnail comes from ffmpeg)."""
+    return r["mime_type"].startswith("video/") or r["name"].rsplit(".", 1)[-1].lower() in VIDEO_EXTENSIONS
 
 
 def streamable(r):

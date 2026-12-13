@@ -108,10 +108,12 @@ Query: `folder=<id>|root` (default root), or `q=<text>` to search all folders by
 ```
 - `folder` is `null` at the root; unknown folder → `404`.
 - `preview_kind`: `image | video | audio | pdf | text | null` (null = download only).
-- `thumb`: for image/pdf/video/audio — `ready` (GET `thumb_url`, a JPEG about 320 px on the short
-  side), `none` (nothing to show; **for an image: use `preview_url` itself**, it is small: ≤ 100 KB or
-  ≤ 320 px), `missing` (not made yet; audio covers are read on the first GET; an image: use
-  `preview_url` meanwhile, downscaled); `null` for other kinds.
+- `thumb`: for image/pdf/audio and **every video (MKV, AVI, MOV… too, even when `preview_kind` is
+  null)** — `ready` (GET `thumb_url`, a JPEG about 320 px on the short side), `none` (nothing to show;
+  **for an image: use `preview_url` itself**, it is small: ≤ 100 KB or ≤ 320 px), `missing` (not made
+  yet: for **video and audio just GET `thumb_url`** — the server grabs a frame with ffmpeg / reads the
+  cover on that first request, which can take a few seconds; `404` = none. For an image or PDF the
+  client draws it and PUTs it; an image: use `preview_url` meanwhile, downscaled); `null` for other kinds.
 - `uploaded_by` / `via_link`: the file came through an upload link (and who, if they were signed in).
 - `streamable`: video or audio (by type or extension, MKV included) — offer "Play in another app", see §3.
 
@@ -128,7 +130,7 @@ Every folder of the user, flat: `{"folders": [folder, …]}`. Build paths from `
 | Download | `GET /files/<id>/download` | Supports `Range` (resume) and `If-None-Match`. |
 | Inline view | `GET /files/<id>/preview` | Same bytes with the real type for image/video/audio/pdf; text as `text/plain`. `?raw=1` on a PDF returns it as `text/plain` without a filename (for in-app PDF renderers). |
 | Thumbnail | `GET /files/<id>/thumb` | Image bytes, or `404`. |
-| Upload thumbnail | `PUT /files/<id>/thumb` | image/pdf/video; body = JPEG ≤ 300 KB, `Content-Type: image/jpeg`; empty body = "none" (for an image: it is its own thumbnail). Optional: the web makes these itself; an app may too (≈320 px on the short side, at most 1280 px long). |
+| Upload thumbnail | `PUT /files/<id>/thumb` | image/pdf (video still accepted, not needed: the server makes video thumbnails); body = JPEG ≤ 300 KB, `Content-Type: image/jpeg`; empty body = "none" (for an image: it is its own thumbnail). Optional: the web makes these itself; an app may too (≈320 px on the short side, at most 1280 px long). |
 | Rename / move | `PATCH /api/files/<id>` `{"name": "…", "folder_id": 3}` | Either field. `409` if the name exists there. Returns `{"success": true, "file": {…}}`. |
 | To trash | `DELETE /api/files/<id>` | Moves to the trash (restorable for 30 days). |
 | Several to trash | `POST /api/items/delete` `{"files": [1,2], "folders": [3]}` | Folders are removed; their files go to the trash. `{"deleted_files": n}`. |
