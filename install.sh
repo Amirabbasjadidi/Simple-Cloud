@@ -93,7 +93,7 @@ log "Installing packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 if [ "$APT_UPGRADE" -eq 1 ]; then apt-get upgrade -y; fi
-PKGS=(python3 python3-venv python3-pip git nginx openssl curl)
+PKGS=(python3 python3-venv python3-pip git nginx openssl curl ffmpeg)  # ffmpeg: video thumbnails
 [ "$NETWORK_DRIVE" -eq 0 ] || PKGS+=(samba fuse3)
 apt-get install -y "${PKGS[@]}"
 
@@ -212,7 +212,8 @@ User=$APP_USER
 Group=$APP_USER
 WorkingDirectory=$INSTALL_DIR
 EnvironmentFile=$ENV_FILE
-ExecStart=$INSTALL_DIR/venv/bin/gunicorn --workers $WORKERS --bind 127.0.0.1:8000 --timeout 600 app:app
+# gthread: a long response (a big folder ZIP) is not killed by --timeout, which only catches a hung worker
+ExecStart=$INSTALL_DIR/venv/bin/gunicorn --workers $WORKERS --worker-class gthread --threads 4 --bind 127.0.0.1:8000 --timeout 600 app:app
 Restart=always
 NoNewPrivileges=true
 PrivateTmp=true

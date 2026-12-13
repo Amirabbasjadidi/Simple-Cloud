@@ -1,18 +1,21 @@
 """Thumbnails for images, PDF, video and music, stored next to the file as <stored_name>.thumb.
 
-- Images, PDF and video: the browser that first lists the file draws a scaled copy / page 1 / a frame
-  and uploads a small JPEG (PUT). The server has no image, PDF or video tools; the browser has them.
-  Small images (files.SMALL_IMAGE) get none: they are their own thumbnail.
+- Images and PDF: the browser that first lists the file draws a scaled copy / page 1 and uploads a
+  small JPEG (PUT). Small images (files.SMALL_IMAGE) get none: they are their own thumbnail.
+- Video (MKV, AVI, HEVC... that browsers can't play too): ffmpeg grabs a frame here on first request.
 - Music: the cover embedded in the file (ID3v2 APIC, as in most MP3s) is read here on first request.
 An empty .thumb file means "tried, nothing to show", so nobody tries again.
 """
 import os
+import shutil
+import subprocess
+import threading
 
 from flask import Blueprint, abort, jsonify, request, send_file
 from flask_login import login_required
 
 from . import storage
-from .files import _owned_file_or_404, preview_kind, thumb_path
+from .files import _owned_file_or_404, is_video, preview_kind, thumb_path
 
 bp = Blueprint("thumbs", __name__)
 
@@ -75,18 +78,53 @@ def id3_cover(path):
     return None
 
 
+# ffmpeg reads only this one file, as a plain video container: playlist/concat formats (HLS, ffconcat...)
+# could make it pull in other files or URLs, so a crafted upload can't leak them into its thumbnail.
+FFMPEG_INPUT = ["-nostdin", "-v", "error", "-protocol_whitelist", "file",
+                "-format_whitelist", "matroska,mov,avi,flv,asf,mpeg,mpegts,ogg"]
+_ffmpeg_slots = threading.BoundedSemaphore(2)  # per worker: a folder of films doesn't swamp the CPU
+
+
+def video_frame(path):
+    """A JPEG frame 320 px wide, about 10% in (past opening logos), or None."""
+    ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        return None
+    with _ffmpeg_slots:
+        try:
+            out = subprocess.run([ffprobe, *FFMPEG_INPUT, "-show_entries", "format=duration", "-of", "csv=p=0", path],
+                                 capture_output=True, timeout=30).stdout
+            duration = float(out.strip() or 0)
+        except (subprocess.TimeoutExpired, ValueError):
+            return None
+        for at in dict.fromkeys((min(duration / 10, 300), 0)):  # short or odd files: the first frame
+            try:
+                jpeg = subprocess.run(
+                    [ffmpeg, *FFMPEG_INPUT, "-ss", f"{at:.2f}", "-i", path, "-frames:v", "1",
+                     "-vf", "scale=320:-2", "-q:v", "5", "-f", "image2", "-c:v", "mjpeg", "pipe:1"],
+                    capture_output=True, timeout=60).stdout
+            except subprocess.TimeoutExpired:
+                return None
+            if image_type(jpeg) == "image/jpeg" and len(jpeg) <= MAX_THUMB:
+                return jpeg
+    return None
+
+
 @bp.route("/files/<int:file_id>/thumb", methods=["GET"])
 @login_required
 def thumb(file_id):
     row = _owned_file_or_404(file_id)
     path = thumb_path(row["stored_name"])
-    if not os.path.exists(path) and preview_kind(row["mime_type"]) == "audio":
+    if not os.path.exists(path) and (is_video(row) or preview_kind(row["mime_type"]) == "audio"):
         try:
-            cover = id3_cover(storage.abs_path(row["stored_name"]))
+            source = storage.abs_path(row["stored_name"])
+            made = video_frame(source) if is_video(row) else id3_cover(source)
         except OSError:
-            cover = None
-        with open(path, "wb") as f:
-            f.write(cover or b"")
+            made = None
+        tmp = f"{path}.{threading.get_ident()}.tmp"  # two requests at once: each writes its own, the last wins
+        with open(tmp, "wb") as f:
+            f.write(made or b"")
+        os.replace(tmp, path)
     try:
         with open(path, "rb") as f:
             mime = image_type(f.read(12))
@@ -104,7 +142,7 @@ def thumb(file_id):
 def put_thumb(file_id):
     """A JPEG drawn by the browser (a scaled image, PDF page 1, a video frame); an empty body = no thumbnail."""
     row = _owned_file_or_404(file_id)
-    if preview_kind(row["mime_type"]) not in ("image", "pdf", "video"):
+    if preview_kind(row["mime_type"]) not in ("image", "pdf", "video") and not is_video(row):
         return jsonify(success=False, error="This file type has no generated thumbnail."), 400
     if (request.content_length or 0) > MAX_THUMB:
         return jsonify(success=False, error="Thumbnail too large."), 413

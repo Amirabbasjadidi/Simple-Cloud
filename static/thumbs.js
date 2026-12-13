@@ -1,6 +1,6 @@
 "use strict";
 
-/* Thumbnails for images (a ~320 px copy), PDFs (page 1) and videos (a frame near the start), drawn here once and stored on
+/* Thumbnails for images (a ~320 px copy) and PDFs (page 1), drawn here once and stored on
    the server (PUT /files/<id>/thumb), so the next visit just loads an image. One at a time, in the
    background. If a file can't be drawn, an empty upload records that, so nobody tries again. */
 (() => {
@@ -56,32 +56,10 @@
     });
   }
 
-  function videoThumb(job) {
-    return new Promise((resolve, reject) => {
-      const v = document.createElement("video");
-      const timer = setTimeout(() => { cleanup(); reject(new Error("timeout")); }, 20000);
-      const cleanup = () => { clearTimeout(timer); v.removeAttribute("src"); v.load(); };
-      v.muted = true;
-      v.preload = "metadata";
-      v.addEventListener("loadedmetadata", () => { v.currentTime = Math.min(1, (v.duration || 0) / 10); });
-      v.addEventListener("seeked", async () => {
-        try {
-          const canvas = document.createElement("canvas");
-          canvas.width = WIDTH;
-          canvas.height = Math.round(WIDTH * (v.videoHeight / v.videoWidth || 9 / 16));
-          canvas.getContext("2d").drawImage(v, 0, 0, canvas.width, canvas.height);
-          resolve(await toJpeg(canvas));
-        } catch (e) { reject(e); } finally { cleanup(); }
-      }, { once: true });
-      v.addEventListener("error", () => { cleanup(); reject(new Error("cannot decode")); }, { once: true });
-      v.src = job.preview;
-    });
-  }
-
   async function run(job, holder) {
     let blob = null;
     try {
-      blob = await ({ image: imageThumb, pdf: pdfThumb }[job.kind] || videoThumb)(job);
+      blob = await (job.kind === "pdf" ? pdfThumb : imageThumb)(job);
     } catch (_) { /* unsupported codec, broken PDF...: recorded as "no thumbnail" below */ }
     const r = await fetch(job.thumb, { method: "PUT", body: blob || new Blob([]),
       headers: { "X-CSRFToken": SC.csrf, "Content-Type": "image/jpeg" } });
