@@ -32,12 +32,16 @@
     }
   }
 
+  // The admin types GB; the API takes MB. 1 GB = 1024 MB, as the sizes everywhere are shown.
+  const GB = 1024 ** 3;
+  const gbToMb = (v) => (v === "" ? null : Math.round(Number(v) * 1024));
+
   function row(u) {
     const quota = el("input", {
-      type: "number", min: 0, class: "input-sm", value: u.quota_bytes ? Math.round(u.quota_bytes / 1048576) : "",
-      "aria-label": `${T("Quota (MB) for")} ${u.username}`, placeholder: "∞",
+      type: "number", min: 0, step: "any", class: "input-sm", value: u.quota_bytes ? +(u.quota_bytes / GB).toFixed(2) : "",
+      "aria-label": `${T("Quota (GB) for")} ${u.username}`, placeholder: "∞",
     });
-    quota.addEventListener("change", () => patch(u, { quota_mb: quota.value || null }, T("Quota updated.")));
+    quota.addEventListener("change", () => patch(u, { quota_mb: gbToMb(quota.value) }, T("Quota updated.")));
     const unlimited = el("input", { type: "checkbox", checked: u.fetch_unlimited,
       "aria-label": `${T("No URL download limit for")} ${u.username}` });
     unlimited.addEventListener("change", () => patch(u, { fetch_unlimited: unlimited.checked }, T("URL download limit updated.")));
@@ -79,7 +83,7 @@
       el("td", { "data-label": T("Status") }, el("span", { class: `badge ${status[1]}`, text: T(status[0]) })),
       el("td", { "data-label": T("Usage") }, el("span", { text: usage }),
         u.quota_bytes && u.used_bytes > u.quota_bytes ? el("span", { class: "badge badge-danger", text: T("Over quota") }) : null),
-      el("td", { "data-label": T("Quota (MB)") }, quota),
+      el("td", { "data-label": T("Quota (GB)") }, quota),
       el("td", { "data-label": T("URL download limit") },
         el("label", { class: "check" }, unlimited, el("span", { text: T("No limit") }))),
       driveCell,
@@ -286,7 +290,7 @@
       await api("/api/admin/users", { method: "POST", json: {
         username: document.getElementById("new-username").value.trim(),
         password: document.getElementById("new-password").value,
-        quota_mb: document.getElementById("new-quota").value || null,
+        quota_mb: gbToMb(document.getElementById("new-quota").value),
         is_admin: document.getElementById("new-admin").checked,
       } });
       toast(T("User created. They must change the password at first login."), "success");

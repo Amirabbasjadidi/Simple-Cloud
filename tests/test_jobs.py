@@ -134,8 +134,8 @@ def test_admin_time_limit_and_exemption(two_users, app, srv, monkeypatch):
     assert boss.patch("/api/admin/settings", json={"fetch_timeout_minutes": "x"}).status_code == 400
     seen = []
     real = jobs.fetch_to_file
-    monkeypatch.setattr(jobs, "fetch_to_file", lambda url, path, cfg, progress=None:
-                        seen.append(cfg["FETCH_TOTAL_TIMEOUT"]) or real(url, path, cfg, progress))
+    monkeypatch.setattr(jobs, "fetch_to_file", lambda url, path, cfg, progress=None, **kw:
+                        seen.append(cfg["FETCH_TOTAL_TIMEOUT"]) or real(url, path, cfg, progress, **kw))
     url = f"http://public.test:{srv.server_address[1]}/a.txt"
     for client in (alice, bob):
         assert wait(client, client.post("/api/fetch", json={"url": url}).json["jobs"][0]["id"])["status"] == "done"

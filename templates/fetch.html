@@ -12,7 +12,8 @@
             <label for="urls">{{ _("URLs (one per line)") }}</label>
             <textarea id="urls" rows="5" dir="ltr" spellcheck="false" aria-describedby="urls-hint"
                       placeholder="https://example.com/file.zip"></textarea>
-            <small id="urls-hint" class="hint">{{ _("Downloads run on the server in the background. You can leave this page; progress is kept.") }}</small>
+            <small id="urls-hint" class="hint">{{ _("Downloads run on the server in the background. You can leave this page; progress is kept.") }}
+                {{ _("File links from Mega, Google Drive, MediaFire and Dropbox work too (not folders).") }}</small>
         </div>
         <div class="field">
             <label for="fetch-folder">{{ _("Save to") }}</label>

@@ -67,7 +67,7 @@ def _filename(resp, url):
     return "" if path.endswith("/") else unquote(path.split("/")[-1])  # "" -> caller picks a default
 
 
-def _open(url, cfg):
+def _open(url, cfg, method="GET", body=None):
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https"):
         raise FetchError("Only http and https URLs are allowed")
@@ -97,7 +97,7 @@ def _open(url, cfg):
         host_header += f":{parts.port}"
     path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
     try:
-        return pool.urlopen("GET", path, headers={"Host": host_header, "User-Agent": USER_AGENT},
+        return pool.urlopen(method, path, body=body, headers={"Host": host_header, "User-Agent": USER_AGENT},
                             redirect=False, preload_content=False, assert_same_host=False, retries=False)
     except urllib3.exceptions.SSLError as e:
         raise FetchError(f"TLS error: {e}")
@@ -105,23 +105,44 @@ def _open(url, cfg):
         raise FetchError(f"Connection failed: {e.__class__.__name__}")
 
 
-def fetch_to_file(url, dest_path, cfg, progress=None):
-    """Download url into dest_path. Returns (filename_hint, size, content_type).
-
-    Deletes dest_path on any failure. `progress(done, total_or_None)` is called while streaming.
-    """
-    max_bytes = cfg["FETCH_MAX_BYTES"]
-    deadline = time.monotonic() + cfg["FETCH_TOTAL_TIMEOUT"]
+def _follow(url, cfg, method="GET", body=None):
+    """Open url, following redirects (each hop re-checked). Returns (response, final url)."""
     for _ in range(cfg["FETCH_MAX_REDIRECTS"] + 1):
-        resp = _open(url, cfg)
+        resp = _open(url, cfg, method, body)
         if resp.status in REDIRECT_CODES and resp.headers.get("Location"):
             resp.drain_conn()
             resp.release_conn()
-            url = urljoin(url, resp.headers["Location"])
+            url, method, body = urljoin(url, resp.headers["Location"]), "GET", None
             continue
-        break
-    else:
-        raise FetchError("Too many redirects")
+        return resp, url
+    raise FetchError("Too many redirects")
+
+
+def fetch_bytes(url, cfg, limit=2 * 1024 * 1024, method="GET", body=None):
+    """A small response (a web page, an API answer), read whole. Returns (bytes, final url)."""
+    resp, url = _follow(url, cfg, method, body)
+    try:
+        if resp.status != 200:
+            raise FetchError(f"HTTP {resp.status}")
+        data = resp.read(limit + 1, decode_content=True)
+        if len(data) > limit:
+            raise FetchError("File is larger than the allowed maximum")
+        return data, url
+    except urllib3.exceptions.HTTPError as e:
+        raise FetchError(f"Download failed: {e.__class__.__name__}")
+    finally:
+        resp.release_conn()
+
+
+def fetch_to_file(url, dest_path, cfg, progress=None, decrypt=None):
+    """Download url into dest_path. Returns (filename_hint, size, content_type).
+
+    Deletes dest_path on any failure. `progress(done, total_or_None)` is called while streaming.
+    `decrypt(chunk) -> chunk` (same length) transforms the bytes before they're written (Mega).
+    """
+    max_bytes = cfg["FETCH_MAX_BYTES"]
+    deadline = time.monotonic() + cfg["FETCH_TOTAL_TIMEOUT"]
+    resp, url = _follow(url, cfg)
 
     try:
         if resp.status != 200:
@@ -139,7 +160,7 @@ def fetch_to_file(url, dest_path, cfg, progress=None):
                         raise FetchError("File is larger than the allowed maximum")
                     if time.monotonic() > deadline:
                         raise FetchError("Download took too long")
-                    f.write(chunk)
+                    f.write(decrypt(chunk) if decrypt else chunk)
                     if progress:
                         progress(done, total)
         except (urllib3.exceptions.HTTPError, OSError) as e:
