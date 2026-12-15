@@ -134,43 +134,49 @@ def fetch_bytes(url, cfg, limit=2 * 1024 * 1024, method="GET", body=None):
         resp.release_conn()
 
 
-def fetch_to_file(url, dest_path, cfg, progress=None, decrypt=None):
-    """Download url into dest_path. Returns (filename_hint, size, content_type).
+def fetch_into(url, f, cfg, progress=None, decrypt=None, start=0, deadline=None):
+    """Stream url into the open file f. Returns (filename_hint, bytes written, content_type).
 
-    Deletes dest_path on any failure. `progress(done, total_or_None)` is called while streaming.
-    `decrypt(chunk) -> chunk` (same length) transforms the bytes before they're written (Mega).
+    `start` bytes already count toward FETCH_MAX_BYTES and `progress(done, total_or_None)` (a folder
+    downloaded file by file shares one limit and one deadline). `decrypt(chunk) -> chunk` (same
+    length) transforms the bytes before they're written (Mega).
     """
     max_bytes = cfg["FETCH_MAX_BYTES"]
-    deadline = time.monotonic() + cfg["FETCH_TOTAL_TIMEOUT"]
+    deadline = deadline or time.monotonic() + cfg["FETCH_TOTAL_TIMEOUT"]
     resp, url = _follow(url, cfg)
-
     try:
         if resp.status != 200:
             raise FetchError(f"HTTP {resp.status}")
         total = resp.headers.get("Content-Length")
-        total = int(total) if total and total.isdigit() else None
+        total = start + int(total) if total and total.isdigit() else None
         if total is not None and total > max_bytes:
             raise FetchError("File is larger than the allowed maximum")
-        done = 0
+        done = start
         try:
-            with open(dest_path, "wb") as f:
-                for chunk in resp.stream(64 * 1024, decode_content=True):
-                    done += len(chunk)
-                    if done > max_bytes:
-                        raise FetchError("File is larger than the allowed maximum")
-                    if time.monotonic() > deadline:
-                        raise FetchError("Download took too long")
-                    f.write(decrypt(chunk) if decrypt else chunk)
-                    if progress:
-                        progress(done, total)
+            for chunk in resp.stream(64 * 1024, decode_content=True):
+                done += len(chunk)
+                if done > max_bytes:
+                    raise FetchError("File is larger than the allowed maximum")
+                if time.monotonic() > deadline:
+                    raise FetchError("Download took too long")
+                f.write(decrypt(chunk) if decrypt else chunk)
+                if progress:
+                    progress(done, total)
         except (urllib3.exceptions.HTTPError, OSError) as e:
             raise FetchError(f"Download failed: {e.__class__.__name__}")
-        return _filename(resp, url), done, resp.headers.get("Content-Type", "")
+        return _filename(resp, url), done - start, resp.headers.get("Content-Type", "")
+    finally:
+        resp.release_conn()
+
+
+def fetch_to_file(url, dest_path, cfg, progress=None, decrypt=None):
+    """Download url into dest_path (deleted on any failure). Returns (filename_hint, size, content_type)."""
+    try:
+        with open(dest_path, "wb") as f:
+            return fetch_into(url, f, cfg, progress, decrypt)
     except BaseException:
         try:
             os.remove(dest_path)
         except FileNotFoundError:
             pass
         raise
-    finally:
-        resp.release_conn()

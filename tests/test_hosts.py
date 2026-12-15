@@ -1,9 +1,12 @@
 """Share links of file hosts become direct downloads (no network: the hosts' answers are stubbed)."""
 import base64
+import io
 import json
 import logging
 import os
 import struct
+import zipfile
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -84,8 +87,10 @@ def test_mega_errors(monkeypatch):
         hosts.resolve(f"https://mega.nz/file/AbCd1234#{key}", {})
     with pytest.raises(FetchError, match="no key"):
         hosts.resolve("https://mega.nz/file/AbCd1234", {})
-    with pytest.raises(FetchError, match="folder"):
-        hosts.resolve(f"https://mega.nz/folder/AbCd1234#{key}", {})
+    with pytest.raises(FetchError, match="not found"):  # a folder link asks the API too
+        hosts.resolve("https://mega.nz/folder/AbCd1234#" + b64url(os.urandom(16)), {})
+    with pytest.raises(FetchError, match="whole folder"):
+        hosts.resolve("https://mega.nz/folder/AbCd1234#" + b64url(os.urandom(16)) + "/file/XyZ", {})
 
 
 def test_job_uses_the_hosts_name_and_decryption(two_users, srv, monkeypatch, app, caplog):
@@ -104,4 +109,68 @@ def test_job_uses_the_hosts_name_and_decryption(two_users, srv, monkeypatch, app
     monkeypatch.setattr(jobs.hosts, "resolve", lambda url, cfg: hosts.Source(page, html_error=hosts.NOT_PUBLIC))
     job = wait(alice, alice.post("/api/fetch", json={"url": page}).json["jobs"][0]["id"])
     assert job["status"] == "failed" and job["error"] == hosts.NOT_PUBLIC
+    assert len(alice.get("/api/files").json["files"]) == 1
+
+
+def test_mediafire_folder_walks_subfolders(monkeypatch):
+    answers = {
+        ("get_info", "root"): {"folder_info": {"name": "Farms"}},
+        ("files", "root"): {"files": [{"filename": "a.txt", "size": "5", "links": {"normal_download": "https://www.mediafire.com/file/1/a.txt/file"}}]},
+        ("folders", "root"): {"folders": [{"folderkey": "sub", "name": "Sub"}]},
+        ("files", "sub"): {"files": [{"filename": "b.txt", "size": "7", "links": {"normal_download": "https://www.mediafire.com/file/2/b.txt/file"}}]},
+        ("folders", "sub"): {},
+    }
+
+    def api(url, cfg):
+        q = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+        key = ("get_info" if "get_info" in url else q["content_type"], q["folder_key"])
+        body = answers[key] if key[0] == "get_info" else {"folder_content": dict(answers[key], more_chunks="no")}
+        return json.dumps({"response": dict(body, result="Success")}).encode(), url
+    monkeypatch.setattr(hosts, "fetch_bytes", api)
+    src = hosts.resolve("https://www.mediafire.com/folder/root/Farms", {})
+    assert src.name == "Farms.zip" and [(p, s) for p, s, _ in src.files] == [("a.txt", 5), ("Sub/b.txt", 7)]
+
+
+def test_mega_folder(monkeypatch):
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    master = os.urandom(16)
+
+    def node(h, parent, t, name, raw):
+        aes = struct.pack(">4I", *(a ^ b for a, b in zip(struct.unpack(">8I", raw)[:4], struct.unpack(">8I", raw)[4:]))) if t == 0 else raw
+        attrs = b"MEGA" + json.dumps({"n": name}).encode()
+        attrs += b"\0" * (-len(attrs) % 16)
+        enc = Cipher(algorithms.AES(aes), modes.CBC(bytes(16))).encryptor()
+        ecb = Cipher(algorithms.AES(master), modes.ECB()).encryptor()
+        return {"h": h, "p": parent, "t": t, "s": 3, "a": b64url(enc.update(attrs) + enc.finalize()),
+                "k": f"ROOT:{b64url(ecb.update(raw) + ecb.finalize())}"}
+    nodes = [node("ROOT", "owner", 1, "Films", os.urandom(16)), node("SUB", "ROOT", 1, "Sub", os.urandom(16)),
+             node("F1", "ROOT", 0, "a.mkv", os.urandom(32)), node("F2", "SUB", 0, "b.mkv", os.urandom(32))]
+    asked = []
+
+    def api(url, cfg, method="GET", body=None):
+        cmd = json.loads(body)[0]
+        asked.append((url, cmd))
+        return json.dumps([{"f": nodes}] if cmd["a"] == "f" else [{"g": f"https://gfs.example/{cmd['n']}", "s": 3}]).encode(), url
+    monkeypatch.setattr(hosts, "fetch_bytes", api)
+    src = hosts.resolve(f"https://mega.nz/folder/ROOT#{b64url(master)}", {})
+    assert src.name == "Films.zip" and [p for p, _, _ in src.files] == ["Sub/b.mkv", "a.mkv"]
+    assert src.files[1][2]().url == "https://gfs.example/F1" and asked[-1][0].endswith("&n=ROOT")
+    sub = hosts.resolve(f"https://mega.nz/folder/ROOT#{b64url(master)}/folder/SUB", {})
+    assert sub.name == "Sub.zip" and [p for p, _, _ in sub.files] == ["b.mkv"]
+
+
+def test_folder_job_saves_one_zip(two_users, srv, monkeypatch):
+    alice, _ = two_users
+    base = f"http://public.test:{srv.server_address[1]}"
+    files = [("Sub/a.txt", 5, lambda: hosts.Source(f"{base}/a")), ("../../evil.txt", 5, lambda: hosts.Source(f"{base}/b")),
+             ("Sub/a.txt", 5, lambda: hosts.Source(f"{base}/c", decrypt=bytes.upper))]
+    monkeypatch.setattr(jobs.hosts, "resolve", lambda url, cfg: hosts.Source(None, "Farms.zip", files=files))
+    job = wait(alice, alice.post("/api/fetch", json={"url": "https://www.mediafire.com/folder/x"}).json["jobs"][0]["id"])
+    assert job["status"] == "done" and job["name"] == "Farms.zip" and job["done_bytes"] > 15
+    z = zipfile.ZipFile(io.BytesIO(alice.get(f"/files/{job['file_id']}/download").data))
+    assert {i.filename: z.read(i) for i in z.infolist()} == {"Sub/a.txt": b"hello", "evil.txt": b"hello", "Sub/a (2).txt": b"HELLO"}
+    # a file of the folder that fails fails the whole job, and nothing is kept
+    files.append(("x", 1, lambda: hosts.Source(f"{base}/redir/http__10.0.0.1/")))
+    job = wait(alice, alice.post("/api/fetch", json={"url": "https://www.mediafire.com/folder/x"}).json["jobs"][0]["id"])
+    assert job["status"] == "failed" and "not allowed" in job["error"]
     assert len(alice.get("/api/files").json["files"]) == 1

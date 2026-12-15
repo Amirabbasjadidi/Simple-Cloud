@@ -18,8 +18,14 @@
                    minlength="{{ config.MIN_PASSWORD_LENGTH }}">
         </div>
         <div class="field">
-            <label for="new-quota">{{ _("Quota (GB, empty = unlimited)") }}</label>
-            <input id="new-quota" type="number" min="0" step="any" inputmode="decimal">
+            <label for="new-quota">{{ _("Quota (empty = unlimited)") }}</label>
+            <div class="quota-field">
+                <input id="new-quota" type="number" min="0" step="any" inputmode="decimal">
+                <select id="new-quota-unit" class="unit-select" aria-label="{{ _('Quota unit') }}">
+                    <option value="mb">{{ _("MB") }}</option>
+                    <option value="gb" selected>{{ _("GB") }}</option>
+                </select>
+            </div>
         </div>
         <label class="check"><input id="new-admin" type="checkbox"> {{ _("Admin") }}</label>
         <div><button type="submit" class="btn btn-primary">{{ _("Create") }}</button></div>
@@ -32,7 +38,7 @@
         <table class="table-cards"{% if config.DRIVE_SOCKET %} data-drive="1"{% endif %}>
             <thead>
             <tr><th scope="col">{{ _("User") }}</th><th scope="col">{{ _("Role") }}</th><th scope="col">{{ _("Status") }}</th>
-                <th scope="col">{{ _("Usage") }}</th><th scope="col">{{ _("Quota (GB)") }}</th>
+                <th scope="col">{{ _("Usage") }}</th><th scope="col">{{ _("Quota") }}</th>
                 <th scope="col">{{ _("URL download limit") }}</th>
                 {% if config.DRIVE_SOCKET %}<th scope="col">{{ _("Network drive") }}</th>{% endif %}<th scope="col"><span class="sr-only">{{ _("Actions") }}</span></th></tr>
             </thead>

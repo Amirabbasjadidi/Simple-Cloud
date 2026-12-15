@@ -126,6 +126,11 @@ def _run(app, job_id):
                            (os.path.relpath(path, cfg["UPLOAD_FOLDER"]).replace(os.sep, "/"), job_id))
                 db.commit()
                 src = hosts.resolve(job["url"], limits)
+                if src.files is not None:  # a folder link: all its files in one ZIP
+                    with open(path, "wb") as f:
+                        hosts.fetch_zip(src, f, limits, progress)
+                    hint["name"] = src.name
+                    return
                 name, _size, ctype = fetch_to_file(src.url, path, limits, progress, decrypt=src.decrypt)
                 if src.html_error and ctype.startswith("text/html"):
                     raise FetchError(src.html_error)
