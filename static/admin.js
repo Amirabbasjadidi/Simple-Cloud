@@ -32,12 +32,26 @@
     }
   }
 
+  // The admin picks MB or GB; the API takes MB. 1 GB = 1024 MB, as the sizes everywhere are shown.
+  const toMb = (value, unit) => (value === "" ? null : Math.round(Number(value) * (unit === "gb" ? 1024 : 1)));
+  const unitSelect = (unit, label) => {
+    const s = el("select", { class: "input-sm unit-select", "aria-label": label },
+      el("option", { value: "mb", text: T("MB") }), el("option", { value: "gb", text: T("GB") }));
+    s.value = unit;
+    return s;
+  };
+
   function row(u) {
+    const mb = u.quota_bytes ? u.quota_bytes / 1048576 : null;
+    const inGb = mb === null || mb >= 1024;  // an empty field offers GB
     const quota = el("input", {
-      type: "number", min: 0, class: "input-sm", value: u.quota_bytes ? Math.round(u.quota_bytes / 1048576) : "",
-      "aria-label": `${T("Quota (MB) for")} ${u.username}`, placeholder: "∞",
+      type: "number", min: 0, step: "any", class: "input-sm", value: mb === null ? "" : inGb ? +(mb / 1024).toFixed(2) : Math.round(mb),
+      "aria-label": `${T("Quota for")} ${u.username}`, placeholder: "∞",
     });
-    quota.addEventListener("change", () => patch(u, { quota_mb: quota.value || null }, T("Quota updated.")));
+    const unit = unitSelect(inGb ? "gb" : "mb", `${T("Quota unit for")} ${u.username}`);
+    const save = () => patch(u, { quota_mb: toMb(quota.value, unit.value) }, T("Quota updated."));
+    quota.addEventListener("change", save);
+    unit.addEventListener("change", () => quota.value !== "" && save());
     const unlimited = el("input", { type: "checkbox", checked: u.fetch_unlimited,
       "aria-label": `${T("No URL download limit for")} ${u.username}` });
     unlimited.addEventListener("change", () => patch(u, { fetch_unlimited: unlimited.checked }, T("URL download limit updated.")));
@@ -79,7 +93,7 @@
       el("td", { "data-label": T("Status") }, el("span", { class: `badge ${status[1]}`, text: T(status[0]) })),
       el("td", { "data-label": T("Usage") }, el("span", { text: usage }),
         u.quota_bytes && u.used_bytes > u.quota_bytes ? el("span", { class: "badge badge-danger", text: T("Over quota") }) : null),
-      el("td", { "data-label": T("Quota (MB)") }, quota),
+      el("td", { "data-label": T("Quota") }, el("div", { class: "quota-field" }, quota, unit)),
       el("td", { "data-label": T("URL download limit") },
         el("label", { class: "check" }, unlimited, el("span", { text: T("No limit") }))),
       driveCell,
@@ -286,7 +300,7 @@
       await api("/api/admin/users", { method: "POST", json: {
         username: document.getElementById("new-username").value.trim(),
         password: document.getElementById("new-password").value,
-        quota_mb: document.getElementById("new-quota").value || null,
+        quota_mb: toMb(document.getElementById("new-quota").value, document.getElementById("new-quota-unit").value),
         is_admin: document.getElementById("new-admin").checked,
       } });
       toast(T("User created. They must change the password at first login."), "success");

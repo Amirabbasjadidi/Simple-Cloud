@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from flask import Blueprint, current_app, jsonify, request
 from flask_login import current_user, login_required
 
-from . import quota, storage
+from . import hosts, quota, storage
 from .db import connect, get_db, get_setting
 from .events import log_event
 from .fetch import FetchError, fetch_to_file
@@ -125,24 +125,33 @@ def _run(app, job_id):
                 db.execute("UPDATE jobs SET stored_name = ? WHERE id = ?",
                            (os.path.relpath(path, cfg["UPLOAD_FOLDER"]).replace(os.sep, "/"), job_id))
                 db.commit()
-                hint["name"] = fetch_to_file(job["url"], path, limits, progress)[0] or "download"
+                src = hosts.resolve(job["url"], limits)
+                if src.files is not None:  # a folder link: all its files in one ZIP
+                    with open(path, "wb") as f:
+                        hosts.fetch_zip(src, f, limits, progress)
+                    hint["name"] = src.name
+                    return
+                name, _size, ctype = fetch_to_file(src.url, path, limits, progress, decrypt=src.decrypt)
+                if src.html_error and ctype.startswith("text/html"):
+                    raise FetchError(src.html_error)
+                hint["name"] = src.name or name or "download"
 
             try:
                 file_id, name = add_file(db, job["user_id"], lambda: hint["name"], write, folder_id=job["folder_id"])
             except Cancelled:
                 db.execute("UPDATE jobs SET stored_name = NULL, updated_at = ? WHERE id = ?", (time.time(), job_id))
                 db.commit()
-                log_event("fetch_cancelled", user=job["username"], url=job["url"])
+                log_event("fetch_cancelled", user=job["username"], url=job["url"].split("#")[0])
                 return
-            except (FetchError, quota.QuotaError) as e:
+            except (FetchError, quota.QuotaError) as e:  # urls are logged without "#…": a Mega link's key
                 if quota_bound and "larger" in str(e):
                     e = quota.QuotaError("Not enough storage space: this would exceed your quota.")
                 _finish(db, job_id, "failed", error=str(e))
-                log_event("fetch_failed", user=job["username"], url=job["url"], error=e)
+                log_event("fetch_failed", user=job["username"], url=job["url"].split("#")[0], error=e)
                 return
             size = db.execute("SELECT size FROM files WHERE id = ?", (file_id,)).fetchone()[0]
             _finish(db, job_id, "done", file_id=file_id, name=name, done_bytes=size)
-            log_event("fetch_ok", user=job["username"], file_id=file_id, name=name, url=job["url"])
+            log_event("fetch_ok", user=job["username"], file_id=file_id, name=name, url=job["url"].split("#")[0])
         except Exception:
             app.logger.exception("fetch job %s crashed", job_id)
             _finish(db, job_id, "failed", error="Internal error.")

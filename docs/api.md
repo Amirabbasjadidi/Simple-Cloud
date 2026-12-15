@@ -227,6 +227,15 @@ List: `GET /api/upload-links` (optionally `?folder_id=<id>|root`). Revoke: `DELE
 `job`: `{"id", "url", "status": "queued|running|done|failed|cancelled", "done_bytes", "total_bytes",
 "file_id", "name", "error", "folder_id", "created_at"}`.
 
+Share links of **Mega** (`mega.nz/file/…#key`, decrypted on the server), **Google Drive**
+(`drive.google.com/file/d/<id>/…`, large files too), **MediaFire** (`mediafire.com/file/…`) and
+**Dropbox** (`dropbox.com/scl/fi/…`) are turned into the file itself. **Folder links** of Mega
+(`/folder/…#key`, also a sub-folder `#key/folder/<id>`), MediaFire (`/folder/<key>`) and Dropbox
+(`/scl/fo/…`) are saved as **one ZIP** named after the folder (files stored, not compressed; the size
+and time limits count for the whole folder; one failing file fails the job). Google Drive folders fail
+with an `error`. The name comes from the host (Mega, folders) or the download. The `#key` of a Mega link is
+not written to the server log.
+
 ## 8. App updates (no auth)
 
 The admin uploads the signed APK on the admin page, or presses "Get the latest from GitHub" (the

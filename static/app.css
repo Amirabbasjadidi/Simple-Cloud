@@ -329,6 +329,8 @@ input[type="checkbox"], input[type="radio"] {
 fieldset { border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3); margin: 0 0 var(--space-4); display: grid; gap: var(--space-2); }
 legend { font-weight: 600; font-size: var(--text-sm); padding-inline: var(--space-1); }
 .input-sm { min-block-size: 36px; inline-size: 7rem; }
+.quota-field { display: flex; gap: var(--space-2); align-items: center; }
+.quota-field .unit-select { inline-size: auto; flex: none; }
 .input-group { position: relative; }
 .input-group .icon { position: absolute; inset-inline-start: var(--space-3); inset-block-start: 50%; translate: 0 -50%; color: var(--fg-muted); pointer-events: none; }
 .input-group input { padding-inline-start: 40px; }
