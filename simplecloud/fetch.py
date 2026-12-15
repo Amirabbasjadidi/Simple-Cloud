@@ -46,13 +46,14 @@ def resolve_public(host, port):
         infos = _getaddrinfo(host, port)
     except (socket.gaierror, UnicodeError):
         raise FetchError("Could not resolve host")
-    ips = sorted({info[4][0] for info in infos})
+    # IPv4 first: many home servers get IPv6 addresses from DNS but have no IPv6 route.
+    ips = sorted({info[4][0] for info in infos}, key=lambda ip: (":" in ip, ip))
     if not ips:
         raise FetchError("Could not resolve host")
     for ip in ips:
         if not is_public_ip(ip):
             raise FetchError("Destination address is not allowed")
-    return ips[0]
+    return ips
 
 
 def _filename(resp, url):
@@ -81,28 +82,31 @@ def _open(url, cfg, method="GET", body=None):
     except ValueError:
         raise FetchError("Invalid port")
 
-    ip = resolve_public(host, port)
+    ips = resolve_public(host, port)
     timeout = urllib3.Timeout(connect=cfg["FETCH_CONNECT_TIMEOUT"], read=cfg["FETCH_READ_TIMEOUT"])
-    if parts.scheme == "https":
-        pool = urllib3.HTTPSConnectionPool(
-            ip, port, timeout=timeout, retries=False,
-            cert_reqs="CERT_REQUIRED", ca_certs=cfg.get("FETCH_CA_BUNDLE") or certifi.where(),
-            server_hostname=host, assert_hostname=host,
-        )
-    else:
-        pool = urllib3.HTTPConnectionPool(ip, port, timeout=timeout, retries=False)
-
     host_header = f"[{host}]" if ":" in host else host
     if parts.port:
         host_header += f":{parts.port}"
     path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
-    try:
-        return pool.urlopen(method, path, body=body, headers={"Host": host_header, "User-Agent": USER_AGENT},
-                            redirect=False, preload_content=False, assert_same_host=False, retries=False)
-    except urllib3.exceptions.SSLError as e:
-        raise FetchError(f"TLS error: {e}")
-    except urllib3.exceptions.HTTPError as e:
-        raise FetchError(f"Connection failed: {e.__class__.__name__}")
+    for i, ip in enumerate(ips):  # every address was checked; the next one is tried if this can't connect
+        if parts.scheme == "https":
+            pool = urllib3.HTTPSConnectionPool(
+                ip, port, timeout=timeout, retries=False,
+                cert_reqs="CERT_REQUIRED", ca_certs=cfg.get("FETCH_CA_BUNDLE") or certifi.where(),
+                server_hostname=host, assert_hostname=host,
+            )
+        else:
+            pool = urllib3.HTTPConnectionPool(ip, port, timeout=timeout, retries=False)
+        try:
+            return pool.urlopen(method, path, body=body, headers={"Host": host_header, "User-Agent": USER_AGENT},
+                                redirect=False, preload_content=False, assert_same_host=False, retries=False)
+        except urllib3.exceptions.SSLError as e:
+            raise FetchError(f"TLS error: {e}")
+        except (urllib3.exceptions.NewConnectionError, urllib3.exceptions.ConnectTimeoutError) as e:
+            if i == len(ips) - 1:
+                raise FetchError(f"Connection failed: {e.__class__.__name__}")
+        except urllib3.exceptions.HTTPError as e:
+            raise FetchError(f"Connection failed: {e.__class__.__name__}")
 
 
 def _follow(url, cfg, method="GET", body=None):
