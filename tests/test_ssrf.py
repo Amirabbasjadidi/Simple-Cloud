@@ -196,3 +196,18 @@ def test_fetch_job_rejects_metadata_ip(two_users):
             break
         time.sleep(0.05)
     assert job["status"] == "failed" and "not allowed" in job["error"]
+
+
+def test_ipv4_tried_first_and_next_address_on_connect_failure(http_srv, cfg, tmp_path, monkeypatch):
+    """A server with IPv6 in DNS but no IPv6 route ("Network is unreachable") still downloads over IPv4."""
+    real = fetch._getaddrinfo
+    monkeypatch.setattr(fetch, "_getaddrinfo", lambda host, port: [
+        (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2606:4700:4700::1111", port, 0, 0))] + real(host, port))
+    assert fetch.resolve_public("public.test", 80) == ["127.0.0.1", "2606:4700:4700::1111"]
+    # an address that refuses the connection (nothing listens on ::1 here) is skipped for the next one
+    monkeypatch.setattr(fetch, "resolve_public", lambda host, port: ["::1", "127.0.0.1"])
+    port = http_srv.server_address[1]
+    assert fetch_to_file(f"http://public.test:{port}/x", str(tmp_path / "f"), cfg)[1] == 5
+    monkeypatch.setattr(fetch, "resolve_public", lambda host, port: ["::1"])
+    with pytest.raises(FetchError, match="Connection failed"):
+        fetch_to_file(f"http://public.test:{port}/x", str(tmp_path / "g"), cfg)
