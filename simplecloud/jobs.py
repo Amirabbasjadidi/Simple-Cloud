@@ -57,14 +57,17 @@ def _runtime(app):
 def _heartbeat(app, worker):
     while True:
         time.sleep(HEARTBEAT_EVERY)
+        conn = None
         try:
             conn = connect(app.config["DATABASE"])
             conn.execute("UPDATE jobs SET heartbeat = ? WHERE worker = ? AND status IN ('queued', 'running')",
                          (time.time(), worker))
             conn.commit()
-            conn.close()
         except Exception:  # never let the heartbeat thread die
             app.logger.exception("job heartbeat failed")
+        finally:
+            if conn is not None:
+                conn.close()
 
 
 def fail_stale(db, cfg):
