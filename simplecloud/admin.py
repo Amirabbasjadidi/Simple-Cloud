@@ -1,9 +1,10 @@
 import functools
 import json
 import os
+import re
 import secrets
 
-from flask import Blueprint, abort, current_app, jsonify, render_template, request
+from flask import Blueprint, abort, current_app, jsonify, render_template, request, send_file
 from flask_login import current_user, login_required
 
 from . import apps, drive, drive_helper, quota, system, users
@@ -247,7 +248,7 @@ def update_settings():
 
 # ---------------------------------------------------------------- Android app (APK hosting)
 
-def _install_apk(save, force, source):
+def _install_apk(save, force, source, kind="android"):
     """save(tmp_path) writes the new APK (or raises ApkError); it is checked and becomes current.
     A lower versionCode than the current one needs force; the same file again changes nothing."""
     cfg = current_app.config
@@ -257,13 +258,13 @@ def _install_apk(save, force, source):
         save(tmp)
         meta = apps.read_apk(tmp)
         db = get_db()
-        old = apps.current(db)
-        if old and meta["sha256"] == old["sha256"] and os.path.isfile(apps.apk_path(cfg)):
-            return jsonify(success=True, unchanged=True, app=apps.public_json(old))
+        old = apps.current(db, kind)
+        if old and meta["sha256"] == old["sha256"] and os.path.isfile(apps.apk_path(cfg, kind)):
+            return jsonify(success=True, unchanged=True, app=apps.public_json(old, kind))
         if old and meta["version_code"] < old["version_code"] and not force:
             return jsonify(success=False, downgrade=True, current=old["version_name"], uploaded=meta["version_name"],
                            error="This APK is older than the current one."), 409
-        meta = apps.install(db, cfg, tmp, meta)
+        meta = apps.install(db, cfg, tmp, meta, kind)
         db.commit()
     except apps.ApkError as e:
         return jsonify(success=False, error=str(e)), 400
@@ -271,8 +272,8 @@ def _install_apk(save, force, source):
         if os.path.exists(tmp):
             os.remove(tmp)
     log_event("admin_app_upload", admin=current_user.username, source=source, version=meta["version_name"],
-              version_code=meta["version_code"], previous=old["version_name"] if old else None)
-    return jsonify(success=True, app=apps.public_json(meta))
+              version_code=meta["version_code"], previous=old["version_name"] if old else None, kind=kind)
+    return jsonify(success=True, app=apps.public_json(meta, kind))
 
 
 @bp.route("/api/admin/app/android", methods=["POST"])
@@ -316,6 +317,39 @@ def update_apk_info():
     db.commit()
     log_event("admin_app_update", admin=current_user.username, changes=",".join(sorted(data)))
     return jsonify(success=True, app=apps.public_json(meta))
+
+
+# The admin app's APK: fetched from GitHub so an admin's phone can install it from this server.
+
+@bp.route("/api/admin/app/admin")
+@admin_api
+def admin_app_info():
+    meta = apps.available("admin")
+    if meta is None:
+        return jsonify(success=False, error="The admin app has not been downloaded yet."), 404
+    resp = jsonify(apps.public_json(meta, "admin"))
+    resp.cache_control.no_cache = True
+    return resp
+
+
+@bp.route("/api/admin/app/admin.apk")
+@admin_api
+def admin_app_apk():
+    meta = apps.available("admin")
+    if meta is None:
+        abort(404)
+    version = re.sub(r"[^A-Za-z0-9._-]", "", meta["version_name"]) or str(meta["version_code"])
+    return send_file(apps.apk_path(current_app.config, "admin"), mimetype=apps.APK_MIME, as_attachment=True,
+                     download_name=f"simplecloud-admin-{version}.apk", conditional=True)
+
+
+@bp.route("/api/admin/app/admin/github", methods=["POST"])
+@admin_api
+def admin_app_github():
+    """{force: bool}: download the latest GitHub release's simplecloud-admin-<version>.apk."""
+    repo = current_app.config["ANDROID_RELEASES_REPO"]
+    force = bool((request.get_json(silent=True) or {}).get("force"))
+    return _install_apk(lambda tmp: apps.fetch_github(repo, tmp, "admin"), force, "github", "admin")
 
 
 # ---------------------------------------------------------------- activity log

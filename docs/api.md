@@ -75,7 +75,7 @@ token locally even if this request fails (e.g. offline) — the user can still r
 website. A browser session gets `400`.
 
 A token reaches the file APIs only. Admin pages, password/2FA changes and device management answer
-`403 "Not available to apps."`
+`403 "Not available to apps."` (The admin app's token is different: see section 9.)
 
 ### `GET /api/me`
 ```json
@@ -261,6 +261,74 @@ Supports `Range` (resume) and `If-None-Match`. Check the downloaded file's SHA-2
 ### `GET /app`
 A public HTML download page (version, notes in the page language, a download button, a QR code of
 the APK's absolute URL, install steps). Settings → Devices → Add device links to it.
+
+## 9. Admin app (a separate app, admins only)
+
+A second Android app, only for managing the server from a phone: its own package, signature, name and
+icon, built from the same repository (a product flavor). It does **not** show files. It pairs like the
+normal app, but with its own kind of code and token.
+
+### Pairing
+On the website an admin opens **Settings → Devices → Add admin app**, types the password again (and
+the current 2FA code, if 2FA is on), and gets a QR code with its own scheme:
+```
+simplecloud-admin://pair?server=http%3A%2F%2Fcloud.lan&code=ABCDEFGHJK
+```
+Same rules as section 1 (10 minutes, once, `ABCDE-FGHJK`). The admin app redeems it with
+`POST /api/devices/pair` and **`"admin": true`**:
+```json
+{"code": "ABCDE-FGHJK", "name": "Pixel 8", "platform": "android", "app_version": "1.0.0", "admin": true}
+```
+`200` as in section 1, with `"device": {"id": 9, "name": "Pixel 8", "admin": true}`.
+
+Each kind of code works only in its own app; a code given to the wrong app is **not** used up:
+- an admin code without `"admin": true` (the normal app) → `400 {"wrong_app": true, "error": "This code is for the admin app."}`
+- a normal code with `"admin": true` → `400 {"wrong_app": true, "error": "This code is for the Simple Cloud app, not the admin app."}`
+
+### What the admin token reaches
+Every `/api/admin/...` endpoint below, plus `GET /api/version`, `GET /api/me` (its `device.admin` is
+`true`), `GET /api/i18n/<lang>` and `DELETE /api/devices/me`. Nothing else: the file APIs, the admin
+HTML page and device management answer `403 "Not available to apps."`.
+
+If the account stops being an admin, every request gets
+`403 {"success": false, "error": "This account is no longer an admin.", "not_admin": true}`: show
+that and offer to disconnect. Disabled accounts and signed-out devices answer as in section 1.
+
+### Admin endpoints (the same ones the web admin page uses)
+- `GET /api/admin/users` → `{"users": [{"id", "username", "is_admin", "disabled", "quota_bytes" (null = unlimited),
+  "used_bytes", "file_count", "totp_enabled", "must_change_password", "is_self", "fetch_unlimited",
+  "drive_enabled", "drive_password_set"}]}`
+- `POST /api/admin/users` `{"username", "password", "is_admin", "quota_mb" (empty/0 = unlimited), "must_change_password" (default true)}` → `{"success": true, "id"}`
+- `PATCH /api/admin/users/<id>` any of `{"disabled", "is_admin", "quota_mb", "fetch_unlimited", "drive_enabled",
+  "reset_2fa": true, "reset_password": true}` → `{"success": true}`, plus `"temporary_password"` after
+  `reset_password` (show it once). `400` with an `error` for refused changes (own account, last admin).
+- `DELETE /api/admin/users/<id>` `{"files": "delete" | "transfer", "to": "<username>"}` or
+  `{"files": "transfer", "new_user": {"username", "password", "must_change_password"}}` →
+  `{"success": true}` (+ `"receiver"`, `"over_quota"` after a transfer).
+- `GET /api/admin/settings` → `{"fetch_limit_mb", "fetch_timeout_minutes", "drive_available", "drive_default": "all" | "manual", "stream_hours"}`;
+  `PATCH` the same fields (`null`/`0` = no limit; `stream_hours` 1–720).
+- `GET /api/admin/events?user=&event=&q=&from=&to=&before=` → `{"events": [{"id", "ts", "event", "user", "ip", "details"}],
+  "next": <id for ?before=, or null>}`; the first page also has `"event_types"` and `"users"` for filters.
+  Readable names of the events: `LABELS` in `static/activity.js` (English; translate them with `/api/i18n/fa`).
+- `GET /api/admin/system` → disk, quota allocation, storage by user, largest files, `backups`, `backup_run`.
+- `GET /api/admin/backup` → `{"run"}`; `POST /api/admin/backup` → `202 {"success": true, "run"}`, `409` if one is running or the folder isn't writable.
+- The normal app's APK: `POST /api/admin/app/android` (multipart `apk`, `force=1`), `POST /api/admin/app/android/github` `{"force"}`,
+  `PATCH /api/admin/app/android` `{"notes": {"fa", "en"}, "min_version_code": "1.0.1" | null}`. `409 {"downgrade": true, "current", "uploaded"}`
+  for an older version: ask, then send again with force.
+
+The exact behaviour is in `simplecloud/admin.py`; the tests in `tests/test_admin.py`, `tests/test_system.py`,
+`tests/test_apps.py` and `tests/test_admin_app.py` show every case.
+
+### The admin app's own APK and updates
+Publish it in the **same GitHub release** as the normal app, as `simplecloud-admin-<version>.apk` with
+`simplecloud-admin-<version>.apk.sha256` (the normal app stays `simplecloud-<version>.apk`; the server
+never mixes them up). The admin page's "Get the latest from GitHub" in the Admin app card copies it to
+the server, so the phone can install and update it without GitHub:
+- `GET /api/admin/app/admin` → `{"version_name", "version_code", "size", "sha256", "download_url": "/api/admin/app/admin.apk", "uploaded_at", ...}`,
+  `404` before the first download. `Cache-Control: no-cache`.
+- `GET /api/admin/app/admin.apk` → the APK (attachment `simplecloud-admin-<version>.apk`, `Range` supported).
+  Admins only (session or admin token); check its SHA-256.
+- `POST /api/admin/app/admin/github` `{"force"}` → fetch the latest release's admin APK (same answers as the normal app's).
 
 ## Server-side notes for app developers
 

@@ -10,17 +10,23 @@ Token requests (Authorization: Bearer <token>) skip CSRF (a browser never sends 
 own, so a forged cross-site request can't carry it), never use the session cookie, and reach only the
 file APIs: not the admin area, account security or device management.
 
+The admin app pairs the same way, with a code an admin makes after typing the password again (and the
+2FA code, if on). Its token reaches the admin APIs only, not the files, and stops working if the
+account is no longer an admin. Each kind of code works only in its own app.
+
 The API for apps is documented in docs/api.md.
 """
 import hashlib
+import logging
 import secrets
 import time
 from urllib.parse import quote
 
 from flask import Blueprint, current_app, g, jsonify, request
 from flask_login import current_user, login_required
+from werkzeug.security import check_password_hash
 
-from . import csrf, i18n, limiter, quota, storage
+from . import csrf, i18n, limiter, quota, storage, totp
 from .auth import User
 from .db import get_db
 from .events import log_event
@@ -36,6 +42,8 @@ LAST_SEEN_EVERY = 60  # seconds between last_seen writes for one device
 TOKEN_BLUEPRINTS = {"files", "uploads", "shares", "trash", "zips", "thumbs", "upload_links", "jobs"}
 TOKEN_ENDPOINTS = {"devices.me", "devices.version", "devices.translations", "devices.sign_out_self",
                    "apps.android_info", "apps.android_apk", "apps.download_page"}
+# An admin app's token: the admin blueprint's APIs (not its HTML page) and these.
+ADMIN_TOKEN_ENDPOINTS = {"devices.me", "devices.version", "devices.translations", "devices.sign_out_self"}
 
 
 def _hash(value):
@@ -55,7 +63,8 @@ def authenticate_request():
             csrf.protect(apply_exemptions=True)
         return None
     db = get_db()
-    row = db.execute("SELECT d.id AS device_id, d.name AS device_name, d.last_seen, u.* FROM devices d "
+    row = db.execute("SELECT d.id AS device_id, d.name AS device_name, d.last_seen, d.admin AS admin_device, u.* "
+                     "FROM devices d "
                      "JOIN users u ON u.id = d.user_id WHERE d.token_hash = ?",
                      (_hash(header[7:].strip()),)).fetchone()
     if row is None:
@@ -63,10 +72,17 @@ def authenticate_request():
     if row["disabled"]:  # the device is still paired: it works again if an admin re-enables the account
         return jsonify(success=False, error="This account is disabled. Contact the administrator.",
                        account_disabled=True), 403
-    if request.blueprint not in TOKEN_BLUEPRINTS and request.endpoint not in TOKEN_ENDPOINTS:
+    if row["admin_device"]:
+        if not row["is_admin"]:
+            return jsonify(success=False, error="This account is no longer an admin.", not_admin=True), 403
+        allowed = (request.blueprint == "admin" and request.endpoint != "admin.admin_page") or \
+            request.endpoint in ADMIN_TOKEN_ENDPOINTS
+    else:
+        allowed = request.blueprint in TOKEN_BLUEPRINTS or request.endpoint in TOKEN_ENDPOINTS
+    if not allowed:
         return jsonify(success=False, error="Not available to apps."), 403
     g._login_user = User(row)  # flask-login's current_user; the session cookie is not touched
-    g.device = {"id": row["device_id"], "name": row["device_name"]}
+    g.device = {"id": row["device_id"], "name": row["device_name"], "admin": bool(row["admin_device"])}
     now = time.time()
     if not row["last_seen"] or now - row["last_seen"] > LAST_SEEN_EVERY:
         db.execute("UPDATE devices SET last_seen = ?, last_ip = ? WHERE id = ?", (now, request.remote_addr, row["device_id"]))
@@ -76,7 +92,8 @@ def authenticate_request():
 
 def device_json(r):
     return {"id": r["id"], "name": r["name"], "platform": r["platform"], "app_version": r["app_version"],
-            "created_at": r["created_at"], "last_seen": r["last_seen"], "last_ip": r["last_ip"]}
+            "created_at": r["created_at"], "last_seen": r["last_seen"], "last_ip": r["last_ip"],
+            "admin": bool(r["admin"])}
 
 
 @bp.route("/api/version")
@@ -132,18 +149,37 @@ def list_devices():
 @login_required
 @limiter.limit("20 per minute")
 def create_pairing():
-    """A new single-use pairing code for the signed-in user (replaces any earlier unused one)."""
+    """A new single-use pairing code for the signed-in user (replaces any earlier unused one).
+    {admin: true, password, code}: a code for the admin app; admins only, after the password and
+    the 2FA code (if 2FA is on) are checked again."""
+    data = request.get_json(silent=True) or {}
+    admin = bool(data.get("admin"))
     db = get_db()
+    if admin:
+        if not current_user.is_admin:
+            return jsonify(success=False, error="Admins only."), 403
+        row = db.execute("SELECT * FROM users WHERE id = ?", (current_user.id,)).fetchone()
+        ok = check_password_hash(row["password"], str(data.get("password") or ""))
+        if ok and row["totp_secret"]:
+            step = totp.verify(row["totp_secret"], data.get("code"), row["totp_last_step"])
+            # Claimed atomically, as at sign-in: the same code can't be used twice.
+            ok = step is not None and db.execute("UPDATE users SET totp_last_step = ? WHERE id = ? AND "
+                                                 "totp_last_step < ?", (step, row["id"], step)).rowcount == 1
+            db.commit()
+        if not ok:
+            log_event("device_admin_pairing_failed", logging.WARNING, user=current_user.username)
+            return jsonify(success=False, error="Wrong password or code."), 400
     now = time.time()
     code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
     db.execute("DELETE FROM pairing_codes WHERE user_id = ? OR expires_at <= ?", (current_user.id, now))
-    db.execute("INSERT INTO pairing_codes (code_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-               (_hash(code), current_user.id, now, now + PAIRING_SECONDS))
+    db.execute("INSERT INTO pairing_codes (code_hash, user_id, created_at, expires_at, admin) VALUES (?, ?, ?, ?, ?)",
+               (_hash(code), current_user.id, now, now + PAIRING_SECONDS, int(admin)))
     db.commit()
     server = request.url_root.rstrip("/")
-    log_event("device_pairing_start", user=current_user.username)
+    log_event("device_admin_pairing_start" if admin else "device_pairing_start", user=current_user.username)
+    scheme = "simplecloud-admin" if admin else "simplecloud"
     return jsonify(success=True, code=f"{code[:5]}-{code[5:]}", server=server, expires_at=now + PAIRING_SECONDS,
-                   uri=f"simplecloud://pair?server={quote(server, safe='')}&code={code}")
+                   admin=admin, uri=f"{scheme}://pair?server={quote(server, safe='')}&code={code}")
 
 
 @bp.route("/api/devices/<int:device_id>", methods=["DELETE"])
@@ -165,8 +201,10 @@ def revoke_device(device_id):
 @csrf.exempt  # the app has no session to hold a CSRF token; the single-use code is the protection
 @limiter.limit("10 per minute")
 def pair():
-    """{code, name, platform, app_version} -> {token, device, user}. The code works once."""
+    """{code, name, platform, app_version, admin} -> {token, device, user}. The code works once, and
+    only in its own app: admin true (the admin app) needs a code made for it, false a normal one."""
     data = request.get_json(silent=True) or {}
+    admin = bool(data.get("admin"))
     code = _normalize_code(data.get("code"))
     name = storage.clean_name(data.get("name"), default="Android")[:60]
     platform = storage.clean_name(data.get("platform"), default="")[:20] or None
@@ -176,23 +214,29 @@ def pair():
     token = secrets.token_urlsafe(32)
     try:
         db.execute("BEGIN IMMEDIATE")  # the code is checked and used up atomically across workers
-        row = db.execute("SELECT p.user_id, u.username, u.is_admin FROM pairing_codes p JOIN users u ON u.id = p.user_id "
-                         "WHERE p.code_hash = ? AND p.expires_at > ? AND u.disabled = 0",
+        row = db.execute("SELECT p.user_id, p.admin, u.username, u.is_admin FROM pairing_codes p "
+                         "JOIN users u ON u.id = p.user_id WHERE p.code_hash = ? AND p.expires_at > ? AND u.disabled = 0",
                          (_hash(code), now)).fetchone() if len(code) == CODE_LENGTH else None
-        if row is None:
+        if row is None or (row["admin"] and not row["is_admin"]):
             db.rollback()
-            log_event("device_pair_failed")
+            log_event("device_pair_failed", admin_app=admin)
             return jsonify(success=False, error="This pairing code is invalid or has expired."), 400
+        if bool(row["admin"]) != admin:  # the code stays valid for the right app
+            db.rollback()
+            log_event("device_pair_failed", user=row["username"], admin_app=admin, reason="wrong_app")
+            return jsonify(success=False, wrong_app=True, error="This code is for the admin app." if row["admin"] else
+                           "This code is for the Simple Cloud app, not the admin app."), 400
         db.execute("DELETE FROM pairing_codes WHERE code_hash = ?", (_hash(code),))
         cur = db.execute("INSERT INTO devices (user_id, name, token_hash, platform, app_version, created_at, last_seen, "
-                         "last_ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                         (row["user_id"], name, _hash(token), platform, app_version, now, now, request.remote_addr))
+                         "last_ip, admin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                         (row["user_id"], name, _hash(token), platform, app_version, now, now, request.remote_addr,
+                          int(admin)))
         db.commit()
     except BaseException:
         if db.in_transaction:
             db.rollback()
         raise
     log_event("device_pair", user=row["username"], device_id=cur.lastrowid, name=name, platform=platform,
-              app_version=app_version)
-    return jsonify(success=True, token=token, api=API_VERSION, device={"id": cur.lastrowid, "name": name},
+              app_version=app_version, admin_app=admin)
+    return jsonify(success=True, token=token, api=API_VERSION, device={"id": cur.lastrowid, "name": name, "admin": admin},
                    user={"username": row["username"], "is_admin": bool(row["is_admin"])})

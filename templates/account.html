@@ -112,7 +112,12 @@
 <section class="card" aria-labelledby="devices-title">
     <div class="devices-head">
         <h2 id="devices-title">{{ _("Devices") }}</h2>
-        <button type="button" class="btn btn-primary" id="device-add">{{ icon("link") }}<span>{{ _("Add device") }}</span></button>
+        <div class="row-actions">
+            {% if current_user.is_admin %}
+            <button type="button" class="btn" id="device-add-admin">{{ icon("shield") }}<span>{{ _("Add admin app") }}</span></button>
+            {% endif %}
+            <button type="button" class="btn btn-primary" id="device-add">{{ icon("link") }}<span>{{ _("Add device") }}</span></button>
+        </div>
     </div>
     <p class="hint">{{ _("Phones with the Simple Cloud app. Each device signs in with its own key: signing one out doesn't affect the others or your password.") }}</p>
     <ul id="device-list" class="share-list" role="list" aria-live="polite"><li class="muted">{{ _("Loading…") }}</li></ul>
@@ -121,11 +126,17 @@
 <dialog id="device-dialog" class="dialog" aria-labelledby="device-dialog-title">
     <form method="dialog" novalidate>
         {# Focus starts on the title: the first button (Close) is off-screen in landscape. #}
-        <h2 id="device-dialog-title" class="dialog-title" tabindex="-1" autofocus>{{ _("Add device") }}</h2>
+        <h2 id="device-dialog-title" class="dialog-title" tabindex="-1" autofocus
+            data-user="{{ _('Add device') }}" data-admin="{{ _('Add admin app') }}">{{ _("Add device") }}</h2>
         <ol class="steps">
-            <li>{{ _("No app yet? Install it on your phone first:") }}
+            <li data-kind="user">{{ _("No app yet? Install it on your phone first:") }}
                 <a href="{{ url_for('apps.download_page') }}" target="_blank" rel="noopener">{{ _("App download page") }}</a></li>
-            <li>{{ _("Open the Simple Cloud app on your phone.") }}</li>
+            <li data-kind="user">{{ _("Open the Simple Cloud app on your phone.") }}</li>
+            {% if current_user.is_admin %}
+            <li data-kind="admin" hidden>{{ _("No admin app yet? Download it on your phone (the admin page fetches it from GitHub):") }}
+                <a href="{{ url_for('admin.admin_app_apk') }}">{{ _("Admin app APK") }}</a></li>
+            <li data-kind="admin" hidden>{{ _("Open the Simple Cloud Admin app on your phone.") }}</li>
+            {% endif %}
             <li>{{ _("Tap “Scan QR code” and point the camera at this code:") }}
                 <div id="device-qr" class="qr"></div>
             </li>
@@ -143,6 +154,29 @@
         </div>
     </form>
 </dialog>
+{% if current_user.is_admin %}
+<dialog id="admin-auth-dialog" class="dialog" aria-labelledby="admin-auth-title" aria-describedby="admin-auth-hint">
+    <form method="dialog" id="admin-auth-form" novalidate>
+        <h2 id="admin-auth-title" class="dialog-title">{{ _("Add admin app") }}</h2>
+        <p id="admin-auth-hint" class="hint">{{ _("The admin app can manage users, settings and backups from your phone. Confirm it's you first.") }}</p>
+        <div class="field">
+            <label for="admin-auth-password">{{ _("Password") }}</label>
+            <input id="admin-auth-password" type="password" autocomplete="current-password" required dir="ltr">
+        </div>
+        {% if current_user.totp_enabled %}
+        <div class="field">
+            <label for="admin-auth-code">{{ _("Current code") }}</label>
+            <input id="admin-auth-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required dir="ltr">
+        </div>
+        {% endif %}
+        <p id="admin-auth-error" class="alert alert-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+            <button type="button" value="cancel" class="btn">{{ _("Cancel") }}</button>
+            <button type="submit" class="btn btn-primary" id="admin-auth-submit">{{ _("Continue") }}</button>
+        </div>
+    </form>
+</dialog>
+{% endif %}
 {% endif %}
 {% endblock %}
 {% block scripts %}

@@ -4,6 +4,10 @@ The admin uploads the signed APK (from GitHub Releases) on the admin page; it is
 <data dir>/app/android.apk (next to the database: the systemd unit only allows writes there) and
 its metadata in the settings table. Public, no sign-in: GET /api/app/android (what the in-app
 updater checks), GET /app/android.apk and the download page GET /app.
+
+The admin app (kind "admin") has its own slot, <data dir>/app/android-admin.apk, filled from the
+latest GitHub release's simplecloud-admin-<version>.apk. Admins only: its info and download are
+under /api/admin/app/admin (admin.py).
 """
 import hashlib
 import json
@@ -21,7 +25,9 @@ from .i18n import current_lang
 
 bp = Blueprint("apps", __name__)
 
-SETTING = "android_app"
+# kind -> (settings key, file name in app_dir, GitHub release asset)
+KINDS = {"android": ("android_app", "android.apk", re.compile(r"^simplecloud-(?!admin-).+\.apk$")),
+         "admin": ("android_admin_app", "android-admin.apk", re.compile(r"^simplecloud-admin-.+\.apk$"))}
 APK_MIME = "application/vnd.android.package-archive"
 ATTR_VERSION_CODE = 0x0101021b
 ATTR_VERSION_NAME = 0x0101021c
@@ -35,8 +41,8 @@ def app_dir(cfg):
     return os.path.join(os.path.dirname(os.path.abspath(cfg["DATABASE"])), "app")
 
 
-def apk_path(cfg):
-    return os.path.join(app_dir(cfg), "android.apk")
+def apk_path(cfg, kind="android"):
+    return os.path.join(app_dir(cfg), KINDS[kind][1])
 
 
 def _string_pool(data, start):
@@ -131,12 +137,12 @@ def read_apk(path):
 
 GITHUB_API = "https://api.github.com"
 MAX_APK = 300 * 1024 * 1024
-APK_ASSET = re.compile(r"^simplecloud-.+\.apk$")
 
 
-def fetch_github(repo, dest):
-    """Download the latest release's simplecloud-<version>.apk of repo (owner/name) to dest and check
-    it against the release's .sha256 file. ApkError on any failure."""
+def fetch_github(repo, dest, kind="android"):
+    """Download the latest release's simplecloud-<version>.apk (simplecloud-admin-<version>.apk for
+    the admin app) of repo (owner/name) to dest and check it against the release's .sha256 file.
+    ApkError on any failure."""
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "SimpleCloud"}
     try:
         r = requests.get(f"{GITHUB_API}/repos/{repo}/releases/latest", headers=headers, timeout=20)
@@ -145,7 +151,7 @@ def fetch_github(repo, dest):
         r.raise_for_status()
         assets = {a["name"]: a["browser_download_url"] for a in r.json().get("assets", [])}
         prefix = f"https://github.com/{repo}/releases/download/"  # only this repository's own files
-        apk = next((n for n in assets if APK_ASSET.match(n) and assets[n].startswith(prefix)), None)
+        apk = next((n for n in assets if KINDS[kind][2].match(n) and assets[n].startswith(prefix)), None)
         if apk is None:
             raise ApkError("The latest GitHub release has no APK file.")
         if not assets.get(apk + ".sha256", "").startswith(prefix):
@@ -163,6 +169,8 @@ def fetch_github(repo, dest):
                     raise ApkError("The APK on GitHub is too large.")
                 sha.update(block)
                 f.write(block)
+    except ApkError:  # a ValueError too: keep its own message
+        raise
     except requests.RequestException:
         raise ApkError("Could not download from GitHub. Check the server's internet connection, or upload the APK by hand.")
     except (ValueError, KeyError, TypeError, AttributeError):  # unexpected API answer
@@ -171,39 +179,40 @@ def fetch_github(repo, dest):
         raise ApkError("The downloaded APK does not match its SHA-256 checksum.")
 
 
-def current(db):
-    raw = get_setting(db, SETTING)
+def current(db, kind="android"):
+    raw = get_setting(db, KINDS[kind][0])
     return json.loads(raw) if raw else None
 
 
-def save(db, meta):
-    set_setting(db, SETTING, json.dumps(meta))
+def save(db, meta, kind="android"):
+    set_setting(db, KINDS[kind][0], json.dumps(meta))
 
 
-def install(db, cfg, tmp, meta):
+def install(db, cfg, tmp, meta, kind="android"):
     """Make the checked upload at tmp the current APK; keeps notes and the minimum version."""
-    os.replace(tmp, apk_path(cfg))
-    old = current(db) or {}
+    os.replace(tmp, apk_path(cfg, kind))
+    old = current(db, kind) or {}
     meta = dict(meta, uploaded_at=time.time(), notes=old.get("notes") or {"fa": "", "en": ""},
                 min_version_code=old.get("min_version_code"))
-    save(db, meta)
+    save(db, meta, kind)
     return meta
 
 
-def public_json(meta):
+def public_json(meta, kind="android"):
     return {"version_name": meta["version_name"], "version_code": meta["version_code"], "size": meta["size"],
-            "sha256": meta["sha256"], "download_url": url_for("apps.android_apk"),
+            "sha256": meta["sha256"],
+            "download_url": url_for("apps.android_apk" if kind == "android" else "admin.admin_app_apk"),
             "notes": meta["notes"], "min_version_code": meta["min_version_code"], "uploaded_at": meta["uploaded_at"]}
 
 
-def _available():
-    meta = current(get_db())
-    return meta if meta and os.path.isfile(apk_path(current_app.config)) else None
+def available(kind="android"):
+    meta = current(get_db(), kind)
+    return meta if meta and os.path.isfile(apk_path(current_app.config, kind)) else None
 
 
 @bp.route("/api/app/android")
 def android_info():
-    meta = _available()
+    meta = available()
     if meta is None:
         return jsonify(success=False, error="No Android app has been uploaded yet."), 404
     resp = jsonify(public_json(meta))
@@ -213,7 +222,7 @@ def android_info():
 
 @bp.route("/app/android.apk")
 def android_apk():
-    meta = _available()
+    meta = available()
     if meta is None:
         abort(404)
     version = re.sub(r"[^A-Za-z0-9._-]", "", meta["version_name"]) or str(meta["version_code"])
@@ -223,7 +232,7 @@ def android_apk():
 
 @bp.route("/app")
 def download_page():
-    meta = _available()
+    meta = available()
     notes = ""
     if meta:
         notes = meta["notes"].get(current_lang()) or meta["notes"].get("en") or meta["notes"].get("fa") or ""

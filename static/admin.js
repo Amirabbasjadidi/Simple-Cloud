@@ -598,3 +598,61 @@
 
   load();
 })();
+
+/* The admin app's APK: fetched from GitHub into the server, so the admin's phone can install it from here. */
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const btn = $("admin-apk-github");
+  if (!btn) return;
+  const { api, toast, formatBytes } = SC;
+  const T = SC.t;
+
+  function render(a) {
+    $("admin-apk-none").hidden = Boolean(a);
+    $("admin-apk-info").hidden = !a;
+    $("admin-apk-download").hidden = !a;
+    if (!a) return;
+    $("admin-apk-version").textContent = `${a.version_name} (${a.version_code})`;
+    $("admin-apk-size").textContent = formatBytes(a.size);
+    $("admin-apk-date").textContent = new Date(a.uploaded_at * 1000).toLocaleString(SC.lang);
+  }
+
+  async function load() {
+    try {
+      render(await api("/api/admin/app/admin"));
+    } catch (e) {
+      if (e.status === 404) render(null); else toast(e.message, "error");
+    }
+  }
+
+  const fetchLatest = (force) => api("/api/admin/app/admin/github", { method: "POST", json: { force } });
+
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    $("admin-apk-status").textContent = T("Downloading the latest release from GitHub…");
+    try {
+      let r;
+      try {
+        r = await fetchLatest(false);
+      } catch (err) {
+        if (!err.data?.downgrade) throw err;
+        const ok = await SC.confirm(T("Version {uploaded} is older than the current version {current}. Phones that already have the newer version will not be offered it. Replace the current APK anyway?",
+          { uploaded: err.data.uploaded, current: err.data.current }), { title: T("Older version"), confirmText: T("Replace"), danger: true });
+        if (!ok) return;
+        r = await fetchLatest(true);
+      }
+      render(r.app);
+      toast(r.unchanged ? T("Version {version} is already the current one.", { version: r.app.version_name })
+        : T("Admin app {version} downloaded.", { version: r.app.version_name }), "success");
+    } catch (err) {
+      toast(err.message, "error", 10000);
+    } finally {
+      btn.disabled = false;
+      btn.removeAttribute("aria-busy");
+      $("admin-apk-status").textContent = "";
+    }
+  });
+
+  load();
+})();
