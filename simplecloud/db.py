@@ -1,5 +1,8 @@
+import os
+import re
 import secrets
 import sqlite3
+import threading
 
 from flask import current_app, g
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -241,8 +244,65 @@ SCHEMA = [
 ]
 
 
+_writers = {}  # database path -> lock: SQLite's write lock is per database file too
+_WRITE = re.compile(r"\s*(BEGIN|INSERT|UPDATE|DELETE|REPLACE)\b", re.I)
+
+
+class _Connection(sqlite3.Connection):
+    """Writers of this process queue on a lock before SQLite's own write lock. SQLite makes a
+    waiting writer sleep and retry, so under many writers at once some lost every retry for 10 s+
+    (tests/test_load.py); a lock hands over at once. Taken and released at the same points as
+    SQLite's lock (first write statement / commit, rollback, close), so nothing waits that didn't."""
+    _holds = False
+    _writer = None  # set by connect()
+
+    def _release_if_done(self):
+        if self._holds and not self.in_transaction:
+            self._holds = False
+            self._writer.release()
+
+    def _run(self, run, sql, *args):
+        if not self._holds and _WRITE.match(sql):
+            if not self._writer.acquire(timeout=30):  # same limit as SQLite's busy timeout
+                raise sqlite3.OperationalError("database is locked")
+            self._holds = True
+        try:
+            return run(sql, *args)
+        finally:
+            self._release_if_done()  # autocommit write, or a statement that failed
+
+    def execute(self, sql, *args):
+        return self._run(super().execute, sql, *args)
+
+    def executemany(self, sql, *args):
+        return self._run(super().executemany, sql, *args)
+
+    def commit(self):
+        try:
+            super().commit()
+        finally:
+            self._release_if_done()
+
+    def rollback(self):
+        try:
+            super().rollback()
+        finally:
+            self._release_if_done()
+
+    def close(self):
+        try:
+            super().close()
+        finally:
+            if self._holds:
+                self._holds = False
+                self._writer.release()
+
+    __del__ = close  # a connection dropped mid-write must not keep every other writer waiting
+
+
 def connect(path):
-    conn = sqlite3.connect(path, timeout=30)
+    conn = sqlite3.connect(path, timeout=30, factory=_Connection)
+    conn._writer = _writers.setdefault(os.path.realpath(path), threading.Lock())
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
