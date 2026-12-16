@@ -137,6 +137,21 @@
         </div>
         <div><button type="submit" class="btn btn-primary">{{ _("Save") }}</button></div>
     </form>
+    <section class="card" aria-labelledby="admin-apk-title">
+        <h3 id="admin-apk-title">{{ _("Admin app") }}</h3>
+        <p class="hint">{{ _("An app only for managing the server from your phone. The server keeps a copy, so your phone can install it from here even without GitHub. Pair it from Account → Devices.") }}</p>
+        <p class="muted" id="admin-apk-none" hidden>{{ _("Not downloaded yet.") }}</p>
+        <dl class="kv" id="admin-apk-info" hidden>
+            <dt>{{ _("Version") }}</dt><dd id="admin-apk-version" dir="auto"></dd>
+            <dt>{{ _("Size") }}</dt><dd id="admin-apk-size"></dd>
+            <dt>{{ _("Uploaded") }}</dt><dd id="admin-apk-date"></dd>
+        </dl>
+        <div class="backup-actions">
+            <button type="button" class="btn" id="admin-apk-github">{{ icon("globe-down") }}<span>{{ _("Get the latest from GitHub") }}</span></button>
+            <a class="btn" id="admin-apk-download" href="{{ url_for('admin.admin_app_apk') }}" hidden>{{ icon("download") }}<span>{{ _("Download APK") }}</span></a>
+        </div>
+        <p class="muted hint" id="admin-apk-status" role="status" aria-live="polite"></p>
+    </section>
 </section>
 
 <dialog id="delete-dialog" class="dialog dialog-wide" aria-labelledby="delete-title" aria-describedby="delete-summary"

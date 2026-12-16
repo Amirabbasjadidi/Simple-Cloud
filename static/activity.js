@@ -29,6 +29,7 @@
     cli_changepassword: "Server: password changed", cli_changeusername: "Server: username changed", cli_backup: "Server: backup",
     cli_disable2fa: "Server: two-factor turned off",
     device_pairing_start: "Device pairing started", device_pair: "Device added", device_pair_failed: "Device pairing failed",
+    device_admin_pairing_start: "Admin app pairing started", device_admin_pairing_failed: "Admin app pairing failed",
     device_revoke: "Device signed out", device_signout: "Device signed itself out",
     drive_password_set: "Network drive: password set", drive_password_failed: "Network drive: wrong password",
     drive_upload: "Network drive: uploaded", drive_update: "Network drive: file saved", drive_file_update: "Network drive: renamed or moved",

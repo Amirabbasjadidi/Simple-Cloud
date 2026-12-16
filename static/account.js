@@ -122,7 +122,8 @@ document.getElementById("password-form").addEventListener("submit", async (e) =>
   load();
 })();
 
-/* Devices: pair a phone with a QR code, list and sign out devices. */
+/* Devices: pair a phone with a QR code, list and sign out devices. Admins also pair the admin app,
+   after the password (and 2FA code) again; its code works only in the admin app. */
 (() => {
   const list = document.getElementById("device-list");
   if (!list) return;
@@ -134,6 +135,7 @@ document.getElementById("password-form").addEventListener("submit", async (e) =>
   let known = new Set();
   let poll = null;
   let expiry = null;
+  let adminCreds = null;  // set while pairing the admin app
 
   const when = (ts) => (ts ? new Date(ts * 1000).toLocaleString(SC.lang) : T("never"));
 
@@ -143,7 +145,8 @@ document.getElementById("password-form").addEventListener("submit", async (e) =>
       known = new Set(devices.map((d) => d.id));
       list.replaceChildren(...(devices.length ? devices.map((d) => el("li", { class: "share-row" },
         el("div", { class: "share-info" },
-          el("strong", { dir: "auto", text: d.name }),
+          el("strong", { dir: "auto", text: d.name },
+            d.admin ? [" ", el("span", { class: "badge badge-primary", text: T("Admin app") })] : null),
           el("span", { class: "muted", text: [d.platform, d.app_version, `${T("Last used")}: ${when(d.last_seen)}`].filter(Boolean).join(" · ") })),
         el("div", { class: "row-actions" },
           el("button", { type: "button", class: "btn btn-sm btn-danger-ghost", text: T("Sign out"),
@@ -169,8 +172,9 @@ document.getElementById("password-form").addEventListener("submit", async (e) =>
   function tick() {
     const left = Math.round((expiry - Date.now()) / 1000);
     if (left <= 0) {
-      status.textContent = T("This code has expired.");
-      newCode.hidden = false;
+      status.textContent = adminCreds ? T("This code has expired. Close this window and add the admin app again.")
+        : T("This code has expired.");
+      newCode.hidden = Boolean(adminCreds);  // a new admin code needs the password (and a fresh 2FA code) again
       document.getElementById("device-qr").replaceChildren();
       stop();
       return;
@@ -195,6 +199,18 @@ document.getElementById("password-form").addEventListener("submit", async (e) =>
 
   function stop() { clearInterval(poll); poll = null; }
 
+  function show(p) {
+    newCode.hidden = true;
+    document.getElementById("device-qr").replaceChildren(
+      qrImage(p.uri, 220, T("QR code for pairing the app. The same code is written below.")));
+    document.getElementById("device-server").textContent = p.server;
+    document.getElementById("device-code").textContent = p.code;
+    expiry = Date.now() + (p.expires_at * 1000 - Date.now());
+    stop();
+    poll = setInterval(check, 3000);
+    tick();
+  }
+
   async function start() {
     newCode.hidden = true;
     addBtn.disabled = newCode.disabled = true;  // one pairing request at a time
@@ -202,15 +218,8 @@ document.getElementById("password-form").addEventListener("submit", async (e) =>
     document.getElementById("device-code").textContent = "";
     status.textContent = T("Loading…");
     try {
-      const p = await api("/api/devices/pairing", { method: "POST" });
-      document.getElementById("device-qr").replaceChildren(
-        qrImage(p.uri, 220, T("QR code for pairing the app. The same code is written below.")));
-      document.getElementById("device-server").textContent = p.server;
-      document.getElementById("device-code").textContent = p.code;
-      expiry = Date.now() + (p.expires_at * 1000 - Date.now());
-      stop();
-      poll = setInterval(check, 3000);
-      tick();
+      const p = await api("/api/devices/pairing", { method: "POST", json: adminCreds || {} });
+      show(p);
     } catch (e) {
       toast(e.message, "error");
     } finally {
@@ -218,14 +227,71 @@ document.getElementById("password-form").addEventListener("submit", async (e) =>
     }
   }
 
-  newCode.addEventListener("click", start);
-  const addBtn = document.getElementById("device-add");
-  addBtn.addEventListener("click", async () => {
-    // Open at once (the QR space is reserved), then fetch: immediate feedback on the tap.
+  function setKind(admin) {
+    dlg.querySelectorAll("[data-kind]").forEach((li) => { li.hidden = li.dataset.kind !== (admin ? "admin" : "user"); });
+    const title = document.getElementById("device-dialog-title");
+    title.textContent = admin ? title.dataset.admin : title.dataset.user;
+  }
+
+  // Open at once (the QR space is reserved), then fetch: immediate feedback on the tap.
+  async function open() {
+    adminCreds = null;
+    setKind(false);
     const listed = load();  // the current devices, so the new one can be recognised
-    SC.openDialog(dlg).then(stop);
+    SC.openDialog(dlg).then(() => { stop(); adminCreds = null; });
     await listed;
     start();
-  });
+  }
+
+  newCode.addEventListener("click", start);
+  const addBtn = document.getElementById("device-add");
+  addBtn.addEventListener("click", open);
+
+  const auth = document.getElementById("admin-auth-dialog");
+  if (auth) {
+    const form = document.getElementById("admin-auth-form");
+    const err = document.getElementById("admin-auth-error");
+    const pw = document.getElementById("admin-auth-password");
+    const code = document.getElementById("admin-auth-code");  // only when 2FA is on
+    const submit = document.getElementById("admin-auth-submit");
+    document.getElementById("device-add-admin").addEventListener("click", () => {
+      form.reset();
+      err.hidden = true;
+      auth.showModal();
+      pw.focus();
+    });
+    auth.querySelector('button[value="cancel"]').addEventListener("click", () => auth.close());
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const creds = { admin: true, password: pw.value, code: code ? code.value.trim() : undefined };
+      if (!creds.password || (code && !creds.code)) {
+        err.textContent = T("Enter your password and the current code.");
+        err.hidden = false;
+        (creds.password ? code : pw).focus();
+        return;
+      }
+      submit.disabled = true;
+      submit.setAttribute("aria-busy", "true");
+      try {
+        // Checked here, so a wrong password shows next to the fields; the code itself comes after.
+        const listed = load();
+        const p = await api("/api/devices/pairing", { method: "POST", json: creds });
+        auth.close();
+        adminCreds = creds;
+        setKind(true);
+        SC.openDialog(dlg).then(() => { stop(); adminCreds = null; });
+        await listed;
+        show(p);
+      } catch (ex) {
+        err.textContent = ex.message;
+        err.hidden = false;
+        if (code) code.value = "";
+        pw.focus();
+      } finally {
+        submit.disabled = false;
+        submit.removeAttribute("aria-busy");
+      }
+    });
+  }
   load();
 })();

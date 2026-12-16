@@ -8,7 +8,7 @@ import os
 import shutil
 import sqlite3
 
-from .db import LATEST_VERSION, V3_TABLES, V4_TABLES, V5_STEPS, V6_STEPS, V7_STEPS, V8_STEPS, V9_STEPS, connect, ensure_admin, schema_version, table_exists
+from .db import LATEST_VERSION, V3_TABLES, V4_TABLES, V5_STEPS, V6_STEPS, V7_STEPS, V8_STEPS, V9_STEPS, V10_STEPS, connect, ensure_admin, schema_version, table_exists
 from .storage import abs_path, guess_mime, new_stored_name
 
 
@@ -330,8 +330,21 @@ def migrate_v9(conn, cfg, dry_run, echo):
     echo("v9: network drive settings")
 
 
+def migrate_v10(conn, cfg, dry_run, echo):
+    if dry_run:
+        echo("v10 DB changes:")
+        echo("  - pairing_codes.admin, devices.admin (the admin app)")
+        return
+    conn.execute("BEGIN IMMEDIATE")
+    for stmt in V10_STEPS:
+        conn.execute(stmt)
+    conn.execute("PRAGMA user_version = 10")
+    conn.execute("COMMIT")
+    echo("v10: admin app pairing")
+
+
 MIGRATIONS = {2: migrate_v2, 3: migrate_v3, 4: migrate_v4, 5: migrate_v5, 6: migrate_v6, 7: migrate_v7, 8: migrate_v8,
-              9: migrate_v9}
+              9: migrate_v9, 10: migrate_v10}
 
 
 def run(cfg, dry_run=False, echo=print, logger=None):

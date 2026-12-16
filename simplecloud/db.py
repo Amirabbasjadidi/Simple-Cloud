@@ -9,7 +9,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 # Bump together with a new step in migrate.MIGRATIONS. tests/test_migration.py checks that a
 # fresh database (SCHEMA below) and a migrated legacy database end up with the same tables.
-LATEST_VERSION = 9
+LATEST_VERSION = 10
 
 # Tables added in schema v3 (shared by the fresh schema and migrate_v3).
 V3_TABLES = [
@@ -187,6 +187,13 @@ V9_STEPS = [
     "ALTER TABLE users ADD COLUMN drive_password_at REAL",
 ]
 
+# Schema v10: the admin app. A pairing code made for it (after the password and 2FA code) gives a
+# token that reaches the admin APIs, and only those.
+V10_STEPS = [
+    "ALTER TABLE pairing_codes ADD COLUMN admin INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE devices ADD COLUMN admin INTEGER NOT NULL DEFAULT 0",
+]
+
 SCHEMA = [
     """CREATE TABLE users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -241,6 +248,7 @@ SCHEMA = [
     *V7_STEPS,
     *V8_STEPS,
     *V9_STEPS,
+    *V10_STEPS,
 ]
 
 
