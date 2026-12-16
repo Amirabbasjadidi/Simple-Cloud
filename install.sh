@@ -370,7 +370,8 @@ fi
 # Turned on only when the config has the locations and Nginx can read the uploads (on some NAS
 # mounts it can't); otherwise the app keeps sending files itself.
 ACCEL=""
-if grep -q "location /_files/" "$NGINX_SITE" && runuser -u "$NGINX_USER" -- test -r "$UPLOADS" -a -x "$UPLOADS"; then
+# (ls rather than "test -r X -a -x X", which failed on a server where www-data could read the folder.)
+if grep -q "location /_files/" "$NGINX_SITE" && runuser -u "$NGINX_USER" -- ls "$UPLOADS" >/dev/null 2>&1; then
     ACCEL=/_files/
 else
     echo "Nginx can't serve the files directly; the app sends them (videos may stall, downloads stop after 10 minutes)."
