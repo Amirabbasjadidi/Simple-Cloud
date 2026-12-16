@@ -80,3 +80,17 @@ def test_admin_sets_how_long_links_last(app, two_users, monkeypatch):
     assert player.get(url).status_code == 200
     assert boss.patch("/api/admin/settings", json={"stream_hours": 1}).json["success"]
     assert player.get(url).status_code == 404  # shortening it cuts links already handed out
+
+
+def test_range_seeks_instead_of_reading_from_the_start(app, two_users, monkeypatch):
+    """Under gunicorn (a file wrapper that can't seek) a resumed download used to read the whole
+    file up to the offset first: an 8 GB download retried all night at full disk speed."""
+    alice, _ = two_users
+    fid = upload(alice, "big.bin", MOVIE).json["id"]
+
+    class NoSeek:  # like gunicorn's FileWrapper
+        def __init__(self, f, blksize=8192):
+            raise AssertionError("the server's file wrapper must not be used: it can't seek")
+    r = alice.get(f"/files/{fid}/download", headers={"Range": "bytes=9000-9099"},
+                  environ_base={"wsgi.file_wrapper": NoSeek})
+    assert r.status_code == 206 and r.data == MOVIE[9000:9100]

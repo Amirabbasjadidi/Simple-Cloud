@@ -34,6 +34,13 @@ def create_app(overrides=None):
         n = app.config["PROXY_COUNT"]
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=n, x_proto=n, x_host=n)
 
+    # gunicorn's wsgi.file_wrapper can't seek, so Werkzeug answered a Range request (a resumed
+    # download, a seek in a video) by reading the file from the start up to the offset: GBs per
+    # retry. Without it Werkzeug's own wrapper seeks. (Nginx sends the files when X-Accel is on.)
+    inner = app.wsgi_app
+    app.wsgi_app = lambda environ, start_response: inner(
+        {k: v for k, v in environ.items() if k != "wsgi.file_wrapper"}, start_response)
+
     os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
 
     from . import admin, apps, auth, cli, db, devices, drive, files, i18n, jobs, shares, thumbs, trash, upload_links, uploads, zips
