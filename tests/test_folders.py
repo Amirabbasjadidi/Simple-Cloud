@@ -129,3 +129,17 @@ def test_search_and_sort(two_users):
 def test_files_page_renders(two_users):
     alice, _ = two_users
     assert b'id="listing"' in alice.get("/files").data
+
+
+def test_size_sort_orders_folders_by_everything_inside(two_users):
+    alice, _ = two_users
+    photo = mkdir(alice, "photo")
+    for i in range(5):
+        up(alice, f"p{i}.jpg", photo, b"x" * 10)
+    old = mkdir(alice, "old-hdd")
+    up(alice, "small.txt", old, b"x")
+    up(alice, "big.bin", mkdir(alice, "deep", mkdir(alice, "backup", old)), b"x" * 500)  # big file two levels down
+    mkdir(alice, "empty")
+    folders = lambda order: [f["name"] for f in listing(alice, sort="size", order=order)["folders"]]
+    assert folders("desc") == ["old-hdd", "photo", "empty"]
+    assert folders("asc") == ["empty", "photo", "old-hdd"]

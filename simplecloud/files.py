@@ -239,6 +239,19 @@ def file_json(r):
     }
 
 
+def tree_sizes(db, folder_ids):
+    """{folder id: bytes of its live files, sub-folders included}."""
+    if not folder_ids:
+        return {}
+    rows = db.execute(
+        f"WITH RECURSIVE tree(root, id) AS (SELECT id, id FROM folders WHERE id IN ({','.join('?' * len(folder_ids))}) "
+        "UNION ALL SELECT tree.root, f.id FROM folders f JOIN tree ON f.parent_id = tree.id) "
+        "SELECT tree.root, COALESCE(SUM(files.size), 0) FROM tree "
+        "LEFT JOIN files ON files.folder_id = tree.id AND files.deleted_at IS NULL GROUP BY tree.root",
+        folder_ids).fetchall()
+    return dict(rows)
+
+
 def folder_json(r):
     return {"id": r["id"], "name": r["name"], "parent_id": r["parent_id"], "created_at": r["created_at"]}
 
@@ -357,6 +370,9 @@ def api_files():
         files = db.execute(f"SELECT * FROM files WHERE user_id = ? AND folder_id IS ? AND deleted_at IS NULL "
                            f"ORDER BY {column} {direction}, id {direction}", (uid, fid)).fetchall()
         crumbs = _breadcrumbs(db, folder)
+    if sort == "size":  # a folder's size is everything under it, sub-folders included
+        sizes = tree_sizes(db, [f["id"] for f in folders])
+        folders.sort(key=lambda f: sizes[f["id"]], reverse=direction == "DESC")
     return jsonify(folder=folder_json(folder) if folder else None, breadcrumbs=crumbs, search=bool(q),
                    folders=[folder_json(f) for f in folders], files=[file_json(f) for f in files])
 

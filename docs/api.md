@@ -92,7 +92,7 @@ A token reaches the file APIs only. Admin pages, password/2FA changes and device
 
 ### `GET /api/files`
 Query: `folder=<id>|root` (default root), or `q=<text>` to search all folders by name;
-`sort=date|name|size` (default `date`), `order=asc|desc` (default `desc` for date, else `asc`).
+`sort=date|name|size` (default `date`), `order=asc|desc` (default `desc` for date, else `asc`). Folders come first; with `sort=size` they are ordered by everything inside them (sub-folders included), otherwise by name (date: by creation).
 ```json
 {"folder": {"id": 3, "name": "Photos", "parent_id": null, "created_at": "2026-11-20 10:00:00"},
  "breadcrumbs": [{"id": 3, "name": "Photos"}],
