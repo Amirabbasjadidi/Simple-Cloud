@@ -244,12 +244,52 @@ SCHEMA = [
 ]
 
 
-_writers = {}  # database path -> lock: SQLite's write lock is per database file too
+try:
+    import fcntl
+except ImportError:  # Windows (development only): writers queue within one process
+    fcntl = None
+
+_writers = {}  # (pid, database path) -> _WriterLock: SQLite's write lock is per database file too
 _WRITE = re.compile(r"\s*(BEGIN|INSERT|UPDATE|DELETE|REPLACE)\b", re.I)
 
 
+class _WriterLock:
+    """The writers of every process on one database queue here: the threads of a process on a
+    lock, the processes (gunicorn workers, CLI, cron backups) on flock of a file beside the
+    database, which the kernel hands to the next waiter at once. Not on the database file itself:
+    SQLite keeps its own locks there."""
+
+    def __init__(self, path):
+        self._thread = threading.Lock()
+        self._fd = None
+        if fcntl:
+            # Read-only is enough for flock, so a lock file another user created still works.
+            self._fd = os.open(path + ".writelock", os.O_RDONLY | os.O_CREAT, 0o644)
+
+    def acquire(self, timeout):
+        if not self._thread.acquire(timeout=timeout):
+            return False
+        if self._fd is not None:
+            try:
+                fcntl.flock(self._fd, fcntl.LOCK_EX)  # no timeout: held only for one transaction
+            except BaseException:
+                self._thread.release()
+                raise
+        return True
+
+    def release(self):
+        try:
+            if self._fd is not None:
+                fcntl.flock(self._fd, fcntl.LOCK_UN)
+        finally:
+            self._thread.release()
+
+    def locked(self):
+        return self._thread.locked()
+
+
 class _Connection(sqlite3.Connection):
-    """Writers of this process queue on a lock before SQLite's own write lock. SQLite makes a
+    """Writers queue on a _WriterLock before SQLite's own write lock. SQLite makes a
     waiting writer sleep and retry, so under many writers at once some lost every retry for 10 s+
     (tests/test_load.py); a lock hands over at once. Taken and released at the same points as
     SQLite's lock (first write statement / commit, rollback, close), so nothing waits that didn't."""
@@ -302,7 +342,10 @@ class _Connection(sqlite3.Connection):
 
 def connect(path):
     conn = sqlite3.connect(path, timeout=30, factory=_Connection)
-    conn._writer = _writers.setdefault(os.path.realpath(path), threading.Lock())
+    key = (os.getpid(), os.path.realpath(path))  # per pid: a forked worker must not share its parent's flock
+    if key not in _writers:
+        _writers.setdefault(key, _WriterLock(key[1]))
+    conn._writer = _writers[key]
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
