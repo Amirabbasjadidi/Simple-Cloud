@@ -48,6 +48,32 @@ def test_mediafire_page(monkeypatch):
         hosts.resolve("https://www.mediafire.com/file/abc/film.mkv/file", {})
 
 
+def test_picofile_link(monkeypatch):
+    real = "https://s101.picofile.com/d/tzv0icgMAbTiOJ/1130.mp4"
+    calls = []
+
+    def answer(body):
+        def fake(url, cfg, method="GET", **kw):
+            calls.append((url, method))
+            return body, url
+        return fake
+    monkeypatch.setattr(hosts, "fetch_bytes", answer(json.dumps({"url": real}).encode()))
+    src = hosts.resolve("https://www.picofile.com/f/6RA75cWrF3/1130.mp4", {})
+    assert src.url == real and src.html_error
+    assert calls == [("https://www.picofile.com/api/f/6RA75cWrF3/generate-link", "POST")]
+    monkeypatch.setattr(hosts, "fetch_bytes", answer(b'{"url": "https://evil.test/x"}'))
+    with pytest.raises(FetchError, match="unexpected"):
+        hosts.resolve("https://picofile.com/f/6RA75cWrF3", {})
+
+    def gone(url, cfg, **kw):
+        raise FetchError("HTTP 404")
+    monkeypatch.setattr(hosts, "fetch_bytes", gone)
+    with pytest.raises(FetchError, match="not found"):
+        hosts.resolve("https://www.picofile.com/f/NOPE/x.zip", {})
+    with pytest.raises(FetchError, match="no file id"):
+        hosts.resolve("https://www.picofile.com/about", {})
+
+
 def mega_file(plain, name):
     """A file as Mega stores it: (link key, encrypted attributes, encrypted bytes)."""
     raw = os.urandom(32)
