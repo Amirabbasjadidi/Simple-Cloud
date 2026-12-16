@@ -1,4 +1,4 @@
-"""Share links of file hosts (Mega, Google Drive, MediaFire, Dropbox) turned into a direct download.
+"""Share links of file hosts (Mega, Google Drive, MediaFire, Dropbox, Picofile) turned into a direct download.
 
 Every request still goes through fetch (public addresses only, each redirect re-checked).
 Any other URL is downloaded as it is. A folder link (Mega, MediaFire) becomes one ZIP of all its
@@ -239,9 +239,25 @@ def _dropbox(url, cfg):  # a folder link (/scl/fo/) with dl=1 is a ZIP made by D
     return Source(urlunsplit((p.scheme, p.netloc, p.path, urlencode(query, doseq=True), "")), html_error=NOT_PUBLIC)
 
 
+def _picofile(url, cfg):  # the page's "get download link" button: an empty POST answers the direct link
+    m = re.match(r"/f/(\w+)", urlsplit(url).path)
+    if not m:
+        raise FetchError("Picofile: no file id in the link.")
+    try:
+        data = fetch_bytes(f"https://www.picofile.com/api/f/{m[1]}/generate-link", cfg, method="POST", body=b"")[0]
+    except FetchError as e:
+        if str(e) == "HTTP 404":
+            raise FetchError("Picofile: the file was not found (deleted?).")
+        raise
+    link = _json(data, "Picofile").get("url") or ""
+    if not _host(link).endswith("picofile.com"):
+        raise FetchError("Picofile sent an unexpected answer.")
+    return Source(link, html_error=NOT_PUBLIC)
+
+
 HOSTS = {"mega.nz": _mega, "mega.co.nz": _mega,
          "drive.google.com": _drive, "drive.usercontent.google.com": _drive,
-         "mediafire.com": _mediafire, "dropbox.com": _dropbox}
+         "mediafire.com": _mediafire, "dropbox.com": _dropbox, "picofile.com": _picofile}
 
 
 def resolve(url, cfg):

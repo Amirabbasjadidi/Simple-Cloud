@@ -228,8 +228,8 @@ List: `GET /api/upload-links` (optionally `?folder_id=<id>|root`). Revoke: `DELE
 "file_id", "name", "error", "folder_id", "created_at"}`.
 
 Share links of **Mega** (`mega.nz/file/…#key`, decrypted on the server), **Google Drive**
-(`drive.google.com/file/d/<id>/…`, large files too), **MediaFire** (`mediafire.com/file/…`) and
-**Dropbox** (`dropbox.com/scl/fi/…`) are turned into the file itself. **Folder links** of Mega
+(`drive.google.com/file/d/<id>/…`, large files too), **MediaFire** (`mediafire.com/file/…`),
+**Dropbox** (`dropbox.com/scl/fi/…`) and **Picofile** (`picofile.com/f/<id>/…`) are turned into the file itself. **Folder links** of Mega
 (`/folder/…#key`, also a sub-folder `#key/folder/<id>`), MediaFire (`/folder/<key>`) and Dropbox
 (`/scl/fo/…`) are saved as **one ZIP** named after the folder (files stored, not compressed; the size
 and time limits count for the whole folder; one failing file fails the job). Google Drive folders fail

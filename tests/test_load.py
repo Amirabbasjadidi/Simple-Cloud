@@ -21,6 +21,7 @@ from werkzeug.serving import make_server
 
 from conftest import add_user, login
 from simplecloud import backup
+from simplecloud import db as db_module
 
 USERS = int(os.environ.get("LOAD_USERS", 40))
 SLOTS = int(os.environ.get("LOAD_SLOTS", 16))  # install.sh: 4 gunicorn workers × 4 threads
@@ -162,3 +163,29 @@ def test_write_queue_is_always_released(tmp_path):
     assert lock.locked()
     auto.execute("COMMIT")
     free()
+
+
+@pytest.mark.skipif(db_module.fcntl is None, reason="flock is Linux/macOS only")
+def test_writers_of_other_processes_wait_their_turn(tmp_path):
+    """Gunicorn workers are separate processes: a write lock held in one makes the others queue on
+    the flock beside the database (db._WriterLock) instead of SQLite's sleep-and-retry."""
+    import subprocess
+    import sys
+    path = str(tmp_path / "t.db")
+    c = db_module.connect(path)
+    c.execute("CREATE TABLE t (x INTEGER)")
+    c.commit()
+    holder = subprocess.Popen([sys.executable, "-c", (
+        "import sys, time; from simplecloud import db\n"
+        "c = db.connect(sys.argv[1]); c.execute('INSERT INTO t VALUES (1)')\n"
+        "print('holding', flush=True); time.sleep(1); c.commit()"), path], stdout=subprocess.PIPE, text=True,
+        cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    assert holder.stdout.readline().strip() == "holding"
+    probe = os.open(path + ".writelock", os.O_RDONLY)
+    with pytest.raises(BlockingIOError):  # the other process holds the shared lock, not just its own
+        db_module.fcntl.flock(probe, db_module.fcntl.LOCK_EX | db_module.fcntl.LOCK_NB)
+    os.close(probe)
+    c.execute("INSERT INTO t VALUES (2)")  # waits for the other process's commit
+    c.commit()
+    assert holder.wait() == 0
+    assert [r[0] for r in c.execute("SELECT x FROM t ORDER BY x")] == [1, 2]
